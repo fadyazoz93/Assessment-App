@@ -1,6 +1,6 @@
 {
-  "name": "Remix Infection KPIs App",
-  "description": "نظام مؤشرات الأداء (KPIs) لمكافحة العدوى - تقييم، تقارير شهرية وسنوية، وإحصائيات متقدمة",
+  "name": "التقييمات الدورية",
+  "description": "التقييمات الدورية - تقييم، تقارير شهرية وسنوية، وإحصائيات متقدمة",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

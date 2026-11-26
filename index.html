@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>نظام مؤشرات الأداء (KPIs)</title>
-  <meta name="description" content="نظام مؤشرات الأداء (KPIs) لمكافحة العدوى - تقييم، تقارير شهرية وسنوية، وإحصائيات متقدمة">
-  <meta property="og:title" content="نظام مؤشرات الأداء (KPIs)">
-  <meta property="og:description" content="نظام مؤشرات الأداء (KPIs) لمكافحة العدوى - تقييم، تقارير شهرية وسنوية، وإحصائيات متقدمة">
+  <title>التقييمات الدورية</title>
+  <meta name="description" content="التقييمات الدورية - تقييم، تقارير شهرية وسنوية، وإحصائيات متقدمة">
+  <meta property="og:title" content="التقييمات الدورية">
+  <meta property="og:description" content="التقييمات الدورية - تقييم، تقارير شهرية وسنوية، وإحصائيات متقدمة">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -374,11 +374,11 @@
       <!-- Brand Identity -->
       <div class="flex items-center gap-3 min-w-0">
         <div class="w-10 h-10 rounded-2xl bg-[#0D9488]/10 border border-[#0D9488]/20 flex items-center justify-center flex-shrink-0 p-1">
-          <img src="/favicon.svg" alt="شعار النظام" class="w-8 h-8 object-contain">
+          <img src="/favicon.svg" alt="شعار التقييمات الدورية" class="w-8 h-8 object-contain">
         </div>
         <div class="min-w-0">
-          <h1 id="brand-name" class="font-bold text-base md:text-lg text-slate-900 leading-tight truncate">وحدة مكافحة العدوى</h1>
-          <p class="text-[11px] text-slate-500 font-medium truncate">نظام مؤشرات الأداء الجودة السريرية (KPIs)</p>
+          <h1 class="font-bold text-base md:text-lg text-slate-900 leading-tight truncate">التقييمات الدورية</h1>
+          <p id="brand-name" class="text-[11px] text-slate-500 font-medium truncate">مستشفى المنيا الجامعي للعيون</p>
         </div>
       </div>
 
@@ -471,17 +471,17 @@
           <path class="ecg-loader-line" d="M17 33H24L27.5 23L32 42L36.5 28L39.5 33H47" stroke="#0D9488" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </div>
-      <p class="text-[#0D9488] font-bold text-sm tracking-wide">جاري المعالجة السريرية...</p>
+      <p class="text-[#0D9488] font-bold text-sm tracking-wide">جاري المعالجة...</p>
     </div>
 
     <!-- Login Modal -->
     <div id="login-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex justify-center items-center p-4 no-print">
        <div class="bento-card w-full max-w-sm p-8 text-center shadow-xl">
           <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-[#0D9488]/10 border border-[#0D9488]/20 flex items-center justify-center p-2">
-             <img src="/favicon.svg" alt="لوجو النظام" class="w-12 h-12 object-contain">
+             <img src="/favicon.svg" alt="شعار التقييمات الدورية" class="w-12 h-12 object-contain">
           </div>
-          <h2 class="text-xl font-bold mb-1 text-slate-900">تسجيل الدخول</h2>
-          <p class="text-xs text-slate-500 mb-6 font-medium">نظام مؤشرات الأداء - مكافحة العدوى</p>
+          <h2 class="text-xl font-bold mb-1 text-slate-900">التقييمات الدورية</h2>
+          <p class="text-xs text-slate-500 mb-6 font-medium">تسجيل الدخول إلى النظام</p>
           <input type="password" id="login-pass" class="w-full border border-[#E2E8F0] bg-[#F8FAFC] p-3 rounded-xl mb-4 text-center text-base focus:outline-none focus:bg-white focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20 transition" placeholder="كلمة المرور" onkeypress="if(event.key === 'Enter') doLogin()">
           <button onclick="doLogin()" class="w-full bg-[#0D9488] text-white py-3 rounded-xl font-bold hover:bg-[#0F766E] transition shadow-sm">دخول</button>
           <p id="login-error" class="text-[#EF4444] bg-[#FEE2E2] px-3 py-1.5 rounded-full mt-3 hidden text-xs font-bold">كلمة المرور غير صحيحة</p>
@@ -1240,7 +1240,7 @@
                    <i class="fas fa-file-invoice"></i>
                 </span>
                 <div>
-                   <h2 class="text-lg md:text-xl font-bold text-slate-900">تقارير مؤشرات الأداء</h2>
+                   <h2 class="text-lg md:text-xl font-bold text-slate-900">تقارير التقييمات الدورية</h2>
                    <p class="text-xs text-slate-500 mt-0.5">عرض، تعديل، طباعة فردية، أو تحديد جماعي لطباعة تقارير المؤشرات</p>
                 </div>
              </div>
@@ -1567,7 +1567,7 @@
                       <td colspan="7" class="bg-white">
                         <div class="border-b-2 border-gray-800 pb-4 mb-6 text-center print-header">
                            <h1 id="indiv-hospital-name" class="text-xl font-bold text-gray-900">مستشفى المنيا الجامعي للعيون</h1>
-                           <p class="text-gray-600 text-sm">وحدة مكافحة العدوى - تقييمات الأداء الفردية</p>
+                           <p class="text-gray-600 text-sm">التقييمات الدورية - تقييمات الأداء الفردية</p>
                            <p id="indiv-print-title" class="font-bold text-indigo-800 mt-1"></p>
                         </div>
                       </td>
@@ -2892,7 +2892,7 @@
           };
        });
 
-       const filename = `${filenamePrefix || 'شيت_نتائج_المؤشرات'}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+       const filename = `${filenamePrefix || 'التقييمات_الدورية'}_${new Date().toISOString().slice(0, 10)}.xlsx`;
 
        if (window.XLSX && XLSX.utils) {
           const wb = XLSX.utils.book_new();
@@ -2959,7 +2959,7 @@
                 alert('لا توجد نتائج مسجلة لتصديرها إلى شيت إكسيل حتى الآن.');
                 return;
              }
-             buildAndDownloadExcelFromRecords(records, 'شيت_نتائج_مؤشرات_الأداء_كافة_الشهور');
+             buildAndDownloadExcelFromRecords(records, 'التقييمات_الدورية_كافة_الشهور');
           })
           .withFailureHandler(err => {
              loading(false);
@@ -2981,7 +2981,7 @@
              }
              const monthRecords = records.filter(r => (r.month === m) || !m);
              const exportData = monthRecords.length > 0 ? monthRecords : records;
-             buildAndDownloadExcelFromRecords(exportData, `شيت_نتائج_المؤشرات_شهر_${m}`);
+             buildAndDownloadExcelFromRecords(exportData, `التقييمات_الدورية_شهر_${m}`);
           })
           .withFailureHandler(err => {
              loading(false);
@@ -3011,7 +3011,7 @@
              loading(false);
              const uniqueMonths = [...new Set(itemsToExport.map(i => i.month))];
              const monthTag = uniqueMonths.length === 1 ? `_شهر_${uniqueMonths[0]}` : '';
-             buildAndDownloadExcelFromRecords(detailedRecords, `تقرير_مؤشرات_الأداء${monthTag}`);
+             buildAndDownloadExcelFromRecords(detailedRecords, `تقرير_التقييمات_الدورية${monthTag}`);
           })
           .withFailureHandler(err => {
              loading(false);
@@ -4056,7 +4056,7 @@
                 <!-- Official Print Header (No app logo for print/PDF) -->
                 <div class="border-b-2 border-indigo-900 pb-2 mb-3 text-center print-header">
                    <h1 class="text-lg md:text-xl font-black text-gray-900">${hospitalName}</h1>
-                   <p class="text-xs text-gray-600 mt-0.5">وحدة مكافحة العدوى - تقرير مؤشرات الأداء</p>
+                   <p class="text-xs text-gray-600 mt-0.5">التقييمات الدورية - تقرير مؤشرات الأداء</p>
                    <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-indigo-950 bg-indigo-50/90 px-3 py-1.5 rounded border border-indigo-200 shadow-2xs print:mt-1 print:py-1 print:px-2 print:text-[10px]">
                       <span class="flex items-center gap-1.5">
                          <span class="text-gray-500 font-normal">المؤشر:</span>
