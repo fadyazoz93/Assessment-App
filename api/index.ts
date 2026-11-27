@@ -34,6 +34,20 @@ import path from "path";
 
 let isInitialized = false;
 
+// تنظيف والتحقق من روابط اللوجوهات (السماح بروابط http/https فقط لمنع أي حقن غير آمن)
+function sanitizeLogoUrl(raw: any): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return trimmed;
+  } catch {
+    return '';
+  }
+}
+
 // تهيئة قاعدة البيانات والتأكد من وجود الجداول والقيم الافتراضية
 async function ensureInitialized(retryCount = 0) {
   if (isInitialized) return;
@@ -78,6 +92,8 @@ async function ensureInitialized(retryCount = 0) {
         ['manager_password', 'manager'],
         ['user_password', 'user'],
         ['hospital_name', 'مستشفى المنيا الجامعي للعيون'],
+        ['header_logo_right', ''],
+        ['header_logo_left', ''],
         ['inspectors', JSON.stringify(['د. محمد', 'مس سارة'])],
         ['departments', JSON.stringify(['طوارئ', 'عناية مركزة', 'حضانات', 'عمليات', 'داخلي'])],
         ['categories', JSON.stringify(['أطباء', 'تمريض', 'عمال', 'فنيين'])],
@@ -303,6 +319,8 @@ async function getAppSettingsInternal(forceRefresh = false) {
   if (!settings.manager_password) settings.manager_password = 'manager';
   if (!settings.user_password) settings.user_password = 'user';
   if (!settings.hospital_name) settings.hospital_name = 'مستشفى المنيا الجامعي للعيون';
+  settings.header_logo_right = sanitizeLogoUrl(settings.header_logo_right);
+  settings.header_logo_left = sanitizeLogoUrl(settings.header_logo_left);
   
   cachedSettings = settings;
   cachedSettingsTime = now;
@@ -525,12 +543,16 @@ export default async function handler(req: any, res: any) {
 
         const keys = [
           'admin_password', 'manager_password', 'user_password', 'hospital_name',
+          'header_logo_right', 'header_logo_left',
           'inspectors', 'departments', 'categories', 'indicators', 'indicator_targets'
         ];
         for (const k of keys) {
           let val = newSettings[k];
           if (val === undefined) continue;
-          if (typeof val !== 'string') {
+          if (k === 'header_logo_right' || k === 'header_logo_left') {
+            val = sanitizeLogoUrl(val);
+            newSettings[k] = val;
+          } else if (typeof val !== 'string') {
             val = JSON.stringify(val);
           }
           await db.execute({

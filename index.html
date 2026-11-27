@@ -347,9 +347,17 @@
       h2 { font-size: 12pt !important; line-height: 1.2 !important; margin: 0 !important; }
       p, td, th { font-size: 8.5pt !important; }
 
-      /* Hide application logo on print and PDF export */
-      .print-header img, img[alt*="شعار"], img[src*="favicon"], .app-logo-print {
+      /* Hide default app favicon on print/PDF, while rendering custom saved header logos */
+      img[src*="favicon"], .app-logo-print {
         display: none !important;
+      }
+      .print-header img.custom-header-logo {
+        display: inline-block !important;
+        max-height: 52px !important;
+        max-width: 110px !important;
+        width: auto !important;
+        height: auto !important;
+        object-fit: contain !important;
       }
 
       /* إلغاء ومنع ظهور سطر تاريخ التقرير وإجمالي بنود التقييم والمطابقات ومسؤول مكافحة العدوى وأي توقيعات نهائياً عند الطباعة */
@@ -373,8 +381,8 @@
     <div class="max-w-7xl mx-auto px-4 h-16 flex justify-between items-center gap-3">
       <!-- Brand Identity -->
       <div class="flex items-center gap-3 min-w-0">
-        <div class="w-10 h-10 rounded-2xl bg-[#0D9488]/10 border border-[#0D9488]/20 flex items-center justify-center flex-shrink-0 p-1">
-          <img src="/favicon.svg" alt="شعار التقييمات الدورية" class="w-8 h-8 object-contain">
+        <div class="w-10 h-10 rounded-2xl bg-[#0D9488]/10 border border-[#0D9488]/20 flex items-center justify-center flex-shrink-0 p-1 overflow-hidden">
+          <img id="app-header-logo-right" src="/favicon.svg" alt="شعار التقييمات الدورية" class="w-8 h-8 object-contain rounded-lg" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '/favicon.svg')">
         </div>
         <div class="min-w-0">
           <h1 class="font-bold text-base md:text-lg text-slate-900 leading-tight truncate">التقييمات الدورية</h1>
@@ -440,6 +448,10 @@
         <button type="button" class="lg:hidden w-9 h-9 rounded-xl bg-[#F1F5F9] text-slate-700 flex items-center justify-center text-lg" onclick="document.getElementById('mobile-menu').classList.toggle('hidden')" aria-label="القائمة">
           <i class="fas fa-bars"></i>
         </button>
+
+        <div id="app-header-logo-left-wrap" class="hidden w-10 h-10 rounded-2xl bg-[#0D9488]/10 border border-[#0D9488]/20 flex items-center justify-center flex-shrink-0 p-1 overflow-hidden">
+          <img id="app-header-logo-left" alt="لوجو يسار" class="w-8 h-8 object-contain rounded-lg" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">
+        </div>
       </div>
     </div>
 
@@ -1382,11 +1394,64 @@
           <div class="bento-card p-5">
              <h3 class="font-bold text-slate-900 mb-3 flex items-center gap-2">
                 <span class="w-7 h-7 rounded-lg bg-[#0D9488]/10 text-[#0D9488] flex items-center justify-center text-xs"><i class="fas fa-hospital"></i></span>
-                بيانات المنشأة
+                بيانات المنشأة ولوجوهات الهيدر
              </h3>
-             <div>
-                <label class="label">إسم المنشأة (يظهر في التقارير والهيدر)</label>
-                <input type="text" id="set-hospital-name" class="input">
+             <div class="space-y-4">
+                <div>
+                   <label class="label">إسم المنشأة (يظهر في التقارير والهيدر)</label>
+                   <input type="text" id="set-hospital-name" class="input">
+                </div>
+
+                <!-- Right & Left Header Logos via Google Drive Links -->
+                <div class="pt-3 border-t border-[#E2E8F0]">
+                   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-3">
+                      <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                         <i class="fab fa-google-drive text-[#0284C7]"></i>
+                         لوجوهات الترويسة (Header Logos) عبر روابط جوجل درايف
+                      </span>
+                      <span class="text-[11px] text-slate-500">اجعل صلاحية الصورة على درايف: أي شخص لديه الرابط (Viewer)</span>
+                   </div>
+
+                   <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <!-- Right Header Logo -->
+                      <div class="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-3.5">
+                         <div class="flex items-center justify-between mb-1.5">
+                            <label class="text-xs font-semibold text-slate-700" for="set-logo-right">لوجو الهيدر الأيمن (رابط جوجل درايف)</label>
+                            <button type="button" id="btn-clear-logo-right" onclick="clearLogoInput('right')" class="text-[11px] font-semibold text-[#EF4444] hover:underline">مسح</button>
+                         </div>
+                         <input type="url" id="set-logo-right" dir="ltr" class="input" placeholder="https://drive.google.com/file/d/.../view" oninput="updateLogoPreview('right')">
+                         <div class="mt-2.5 flex items-center gap-3 min-h-[52px]">
+                            <div id="preview-logo-right-wrap" class="w-14 h-14 rounded-xl bg-white border border-[#E2E8F0] flex items-center justify-center p-1 overflow-hidden flex-shrink-0">
+                               <img id="preview-logo-right" alt="معاينة اللوجو الأيمن" class="hidden max-w-full max-h-full object-contain" onerror="if(window.handleLogoPreviewError) handleLogoPreviewError('right')">
+                               <i id="preview-logo-right-placeholder" class="fas fa-image text-slate-300 text-lg"></i>
+                            </div>
+                            <div class="text-[11px] leading-relaxed text-slate-500">
+                               <div class="font-semibold text-slate-700">معاينة اللوجو الأيمن</div>
+                               <div id="status-logo-right">لم يتم تحديد رابط بعد (سيُعرض الشعار الافتراضي)</div>
+                            </div>
+                         </div>
+                      </div>
+
+                      <!-- Left Header Logo -->
+                      <div class="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-3.5">
+                         <div class="flex items-center justify-between mb-1.5">
+                            <label class="text-xs font-semibold text-slate-700" for="set-logo-left">لوجو الهيدر الأيسر (رابط جوجل درايف)</label>
+                            <button type="button" id="btn-clear-logo-left" onclick="clearLogoInput('left')" class="text-[11px] font-semibold text-[#EF4444] hover:underline">مسح</button>
+                         </div>
+                         <input type="url" id="set-logo-left" dir="ltr" class="input" placeholder="https://drive.google.com/file/d/.../view" oninput="updateLogoPreview('left')">
+                         <div class="mt-2.5 flex items-center gap-3 min-h-[52px]">
+                            <div id="preview-logo-left-wrap" class="w-14 h-14 rounded-xl bg-white border border-[#E2E8F0] flex items-center justify-center p-1 overflow-hidden flex-shrink-0">
+                               <img id="preview-logo-left" alt="معاينة اللوجو الأيسر" class="hidden max-w-full max-h-full object-contain" onerror="if(window.handleLogoPreviewError) handleLogoPreviewError('left')">
+                               <i id="preview-logo-left-placeholder" class="fas fa-image text-slate-300 text-lg"></i>
+                            </div>
+                            <div class="text-[11px] leading-relaxed text-slate-500">
+                               <div class="font-semibold text-slate-700">معاينة اللوجو الأيسر</div>
+                               <div id="status-logo-left">لم يتم تحديد رابط بعد</div>
+                            </div>
+                         </div>
+                      </div>
+                   </div>
+                </div>
              </div>
           </div>
 
@@ -1566,9 +1631,19 @@
                    <tr class="hidden print-table-row">
                       <td colspan="7" class="bg-white">
                         <div class="border-b-2 border-gray-800 pb-4 mb-6 text-center print-header">
-                           <h1 id="indiv-hospital-name" class="text-xl font-bold text-gray-900">مستشفى المنيا الجامعي للعيون</h1>
-                           <p class="text-gray-600 text-sm">التقييمات الدورية - تقييمات الأداء الفردية</p>
-                           <p id="indiv-print-title" class="font-bold text-indigo-800 mt-1"></p>
+                           <div class="flex items-center justify-between gap-3">
+                              <div class="w-24 flex justify-start items-center flex-shrink-0">
+                                 <img id="indiv-logo-right" alt="لوجو يمين" class="custom-header-logo hidden max-h-14 max-w-[100px] object-contain" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">
+                              </div>
+                              <div class="flex-1 text-center">
+                                 <h1 id="indiv-hospital-name" class="text-xl font-bold text-gray-900">مستشفى المنيا الجامعي للعيون</h1>
+                                 <p class="text-gray-600 text-sm">التقييمات الدورية - تقييمات الأداء الفردية</p>
+                                 <p id="indiv-print-title" class="font-bold text-indigo-800 mt-1"></p>
+                              </div>
+                              <div class="w-24 flex justify-end items-center flex-shrink-0">
+                                 <img id="indiv-logo-left" alt="لوجو يسار" class="custom-header-logo hidden max-h-14 max-w-[100px] object-contain" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">
+                              </div>
+                           </div>
                         </div>
                       </td>
                    </tr>
@@ -1777,6 +1852,7 @@
              if(el('rep-hospital-name')) el('rep-hospital-name').innerText = config.hospital_name;
              if(el('indiv-hospital-name')) el('indiv-hospital-name').innerText = config.hospital_name;
           }
+          applyHeaderLogos(config);
           fillDropdowns();
           renderSettingsPage();
           if (!el('home').classList.contains('hidden')) {
@@ -1795,6 +1871,7 @@
              if(el('rep-hospital-name')) el('rep-hospital-name').innerText = config.hospital_name;
              if(el('indiv-hospital-name')) el('indiv-hospital-name').innerText = config.hospital_name;
           }
+          applyHeaderLogos(config);
 
           fillDropdowns();
           renderSettingsPage();
@@ -4053,10 +4130,35 @@
           let pageHtml = `
              <div class="report-print-page bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6 print:m-0 print:p-0 print:border-none print:shadow-none ${groupIdx > 0 ? 'print-break-before' : ''}" style="${groupIdx > 0 ? 'page-break-before: always !important; break-before: page !important;' : ''}">
                 
-                <!-- Official Print Header (No app logo for print/PDF) -->
+                <!-- Official Print Header with Optional Saved Right/Left Google Drive Logos -->
                 <div class="border-b-2 border-indigo-900 pb-2 mb-3 text-center print-header">
-                   <h1 class="text-lg md:text-xl font-black text-gray-900">${hospitalName}</h1>
-                   <p class="text-xs text-gray-600 mt-0.5">التقييمات الدورية - تقرير مؤشرات الأداء</p>
+                   ${(() => {
+                      const rightInfo = normalizeHeaderLogoUrl(config && config.header_logo_right);
+                      const leftInfo = normalizeHeaderLogoUrl(config && config.header_logo_left);
+                      const hasAnyLogo = !!(rightInfo.src || leftInfo.src);
+                      if (!hasAnyLogo) {
+                         return `
+                            <h1 class="text-lg md:text-xl font-black text-gray-900">${hospitalName}</h1>
+                            <p class="text-xs text-gray-600 mt-0.5">التقييمات الدورية - تقرير مؤشرات الأداء</p>
+                         `;
+                      }
+                      const rightImg = rightInfo.src
+                         ? `<img src="${escapeAttr(rightInfo.src)}" data-fallback="${escapeAttr(rightInfo.fallback)}" alt="لوجو يمين" class="custom-header-logo max-h-14 max-w-[110px] object-contain" onerror="handleLogoImgError(this, '')">`
+                         : '';
+                      const leftImg = leftInfo.src
+                         ? `<img src="${escapeAttr(leftInfo.src)}" data-fallback="${escapeAttr(leftInfo.fallback)}" alt="لوجو يسار" class="custom-header-logo max-h-14 max-w-[110px] object-contain" onerror="handleLogoImgError(this, '')">`
+                         : '';
+                      return `
+                         <div class="flex items-center justify-between gap-3">
+                            <div class="w-24 flex justify-start items-center flex-shrink-0">${rightImg}</div>
+                            <div class="flex-1 text-center">
+                               <h1 class="text-lg md:text-xl font-black text-gray-900">${hospitalName}</h1>
+                               <p class="text-xs text-gray-600 mt-0.5">التقييمات الدورية - تقرير مؤشرات الأداء</p>
+                            </div>
+                            <div class="w-24 flex justify-end items-center flex-shrink-0">${leftImg}</div>
+                         </div>
+                      `;
+                   })()}
                    <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-indigo-950 bg-indigo-50/90 px-3 py-1.5 rounded border border-indigo-200 shadow-2xs print:mt-1 print:py-1 print:px-2 print:text-[10px]">
                       <span class="flex items-center gap-1.5">
                          <span class="text-gray-500 font-normal">المؤشر:</span>
@@ -4281,6 +4383,10 @@
        const isAdmin = (currentUserRole === 'admin');
 
        el('set-hospital-name').value = config.hospital_name || 'مستشفى المنيا الجامعي للعيون';
+       if (el('set-logo-right')) el('set-logo-right').value = config.header_logo_right || '';
+       if (el('set-logo-left')) el('set-logo-left').value = config.header_logo_left || '';
+       updateLogoPreview('right');
+       updateLogoPreview('left');
        el('set-insp').value = (config.inspectors||[]).join('\n');
        el('set-dept').value = (config.departments||[]).join('\n');
        el('set-cat').value = (config.categories||[]).join('\n');
@@ -4318,8 +4424,17 @@
           }
        }
 
+       // Clear logo buttons visibility (Admin only)
+       ['btn-clear-logo-right', 'btn-clear-logo-left'].forEach(id => {
+          const btn = el(id);
+          if (btn) {
+             if (isAdmin) btn.classList.remove('hidden');
+             else btn.classList.add('hidden');
+          }
+       });
+
        // Text inputs & textareas read-only status for non-admin users
-       ['set-hospital-name', 'set-insp', 'set-dept', 'set-cat'].forEach(id => {
+       ['set-hospital-name', 'set-logo-right', 'set-logo-left', 'set-insp', 'set-dept', 'set-cat'].forEach(id => {
           const inputEl = el(id);
           if (inputEl) {
              inputEl.readOnly = !isAdmin;
@@ -5131,11 +5246,230 @@
           .deleteQuestionFromIndicator(ind, q);
     }
 
+    // --- Google Drive Header Logos Helpers ---
+    function escapeAttr(str) {
+       return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+    }
+
+    function extractGoogleDriveFileId(rawUrl) {
+       const trimmed = String(rawUrl || '').trim();
+       if (!trimmed) return '';
+       try {
+          const u = new URL(trimmed);
+          const host = u.hostname.toLowerCase();
+          if (host === 'drive.google.com' || host === 'docs.google.com' || host.endsWith('.googleusercontent.com')) {
+             const mFile = u.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+             if (mFile) return mFile[1];
+             const mD = u.pathname.match(/\/d\/([a-zA-Z0-9_-]{10,})/);
+             if (mD) return mD[1];
+             const idParam = u.searchParams.get('id');
+             if (idParam && /^[a-zA-Z0-9_-]{10,}$/.test(idParam)) return idParam;
+          }
+       } catch (e) {
+          return '';
+       }
+       return '';
+    }
+
+    function normalizeHeaderLogoUrl(rawUrl) {
+       const trimmed = String(rawUrl || '').trim();
+       if (!trimmed) return { src: '', fallback: '', isDrive: false, valid: true };
+       try {
+          const u = new URL(trimmed);
+          if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+             return { src: '', fallback: '', isDrive: false, valid: false };
+          }
+          const driveId = extractGoogleDriveFileId(trimmed);
+          if (driveId) {
+             return {
+                src: `https://drive.google.com/thumbnail?id=${driveId}&sz=w1000`,
+                fallback: `https://lh3.googleusercontent.com/d/${driveId}`,
+                isDrive: true,
+                valid: true
+             };
+          }
+          return { src: trimmed, fallback: '', isDrive: false, valid: true };
+       } catch (e) {
+          return { src: '', fallback: '', isDrive: false, valid: false };
+       }
+    }
+
+    function handleLogoImgError(imgEl, defaultSrc) {
+       if (!imgEl) return;
+       const fallback = imgEl.getAttribute('data-fallback') || '';
+       if (fallback && !imgEl.getAttribute('data-fallback-tried')) {
+          imgEl.setAttribute('data-fallback-tried', '1');
+          imgEl.src = fallback;
+          return;
+       }
+       if (defaultSrc) {
+          imgEl.removeAttribute('data-fallback');
+          imgEl.src = defaultSrc;
+       } else {
+          imgEl.classList.add('hidden');
+          if (imgEl.id === 'app-header-logo-left' && el('app-header-logo-left-wrap')) {
+             el('app-header-logo-left-wrap').classList.add('hidden');
+          }
+       }
+    }
+
+    function handleLogoPreviewError(side) {
+       const img = el(`preview-logo-${side}`);
+       const ph = el(`preview-logo-${side}-placeholder`);
+       const status = el(`status-logo-${side}`);
+       if (!img) return;
+       const fallback = img.getAttribute('data-fallback') || '';
+       if (fallback && !img.getAttribute('data-fallback-tried')) {
+          img.setAttribute('data-fallback-tried', '1');
+          img.src = fallback;
+          return;
+       }
+       img.classList.add('hidden');
+       if (ph) ph.classList.remove('hidden');
+       if (status) {
+          status.textContent = 'تعذر تحميل الصورة — تأكد أن الرابط صحيح ومضبوط على "أي شخص لديه الرابط" في جوجل درايف';
+          status.className = 'text-[#EF4444] font-semibold';
+       }
+    }
+
+    function updateLogoPreview(side) {
+       const input = el(`set-logo-${side}`);
+       const img = el(`preview-logo-${side}`);
+       const ph = el(`preview-logo-${side}-placeholder`);
+       const status = el(`status-logo-${side}`);
+       if (!input || !img) return;
+
+       const raw = (input.value || '').trim();
+       img.removeAttribute('data-fallback-tried');
+
+       if (!raw) {
+          img.removeAttribute('src');
+          img.removeAttribute('data-fallback');
+          img.classList.add('hidden');
+          if (ph) ph.classList.remove('hidden');
+          if (status) {
+             status.textContent = side === 'right' ? 'لم يتم تحديد رابط بعد (سيُعرض الشعار الافتراضي)' : 'لم يتم تحديد رابط بعد';
+             status.className = 'text-slate-500';
+          }
+          return;
+       }
+
+       const info = normalizeHeaderLogoUrl(raw);
+       if (!info.valid || !info.src) {
+          img.classList.add('hidden');
+          if (ph) ph.classList.remove('hidden');
+          if (status) {
+             status.textContent = 'رابط غير صالح — يرجى إدخال رابط يبدأ بـ https://';
+             status.className = 'text-[#EF4444] font-semibold';
+          }
+          return;
+       }
+
+       img.setAttribute('data-fallback', info.fallback || '');
+       img.onload = () => {
+          img.classList.remove('hidden');
+          if (ph) ph.classList.add('hidden');
+          if (status) {
+             status.textContent = info.isDrive ? 'تم التعرف على رابط جوجل درايف وتحميل اللوجو بنجاح' : 'تم تحميل اللوجو بنجاح';
+             status.className = 'text-[#10B981] font-semibold';
+          }
+       };
+       img.src = info.src;
+    }
+
+    function clearLogoInput(side) {
+       if (currentUserRole !== 'admin') return;
+       const input = el(`set-logo-${side}`);
+       if (input) {
+          input.value = '';
+          updateLogoPreview(side);
+       }
+    }
+
+    function applyHeaderLogos(conf) {
+       const rightInfo = normalizeHeaderLogoUrl(conf && conf.header_logo_right);
+       const leftInfo = normalizeHeaderLogoUrl(conf && conf.header_logo_left);
+
+       // 1. App Top Header (Right)
+       const appRight = el('app-header-logo-right');
+       if (appRight) {
+          appRight.removeAttribute('data-fallback-tried');
+          if (rightInfo.src) {
+             appRight.setAttribute('data-fallback', rightInfo.fallback || '');
+             appRight.src = rightInfo.src;
+          } else {
+             appRight.removeAttribute('data-fallback');
+             appRight.src = '/favicon.svg';
+          }
+       }
+
+       // 2. App Top Header (Left)
+       const appLeft = el('app-header-logo-left');
+       const appLeftWrap = el('app-header-logo-left-wrap');
+       if (appLeft && appLeftWrap) {
+          appLeft.removeAttribute('data-fallback-tried');
+          if (leftInfo.src) {
+             appLeft.setAttribute('data-fallback', leftInfo.fallback || '');
+             appLeft.src = leftInfo.src;
+             appLeft.classList.remove('hidden');
+             appLeftWrap.classList.remove('hidden');
+          } else {
+             appLeft.removeAttribute('src');
+             appLeft.removeAttribute('data-fallback');
+             appLeftWrap.classList.add('hidden');
+          }
+       }
+
+       // 3. Individuals Print Header (Right & Left)
+       const indivRight = el('indiv-logo-right');
+       if (indivRight) {
+          indivRight.removeAttribute('data-fallback-tried');
+          if (rightInfo.src) {
+             indivRight.setAttribute('data-fallback', rightInfo.fallback || '');
+             indivRight.src = rightInfo.src;
+             indivRight.classList.remove('hidden');
+          } else {
+             indivRight.removeAttribute('src');
+             indivRight.classList.add('hidden');
+          }
+       }
+
+       const indivLeft = el('indiv-logo-left');
+       if (indivLeft) {
+          indivLeft.removeAttribute('data-fallback-tried');
+          if (leftInfo.src) {
+             indivLeft.setAttribute('data-fallback', leftInfo.fallback || '');
+             indivLeft.src = leftInfo.src;
+             indivLeft.classList.remove('hidden');
+          } else {
+             indivLeft.removeAttribute('src');
+             indivLeft.classList.add('hidden');
+          }
+       }
+    }
+
     function saveConfig() {
        if (currentUserRole !== 'admin') {
           alert('عذراً، حفظ الإعدادات يتطلب صلاحيات المشرف (Admin).');
           return;
        }
+
+       const rawLogoRight = (el('set-logo-right')?.value || '').trim();
+       const rawLogoLeft = (el('set-logo-left')?.value || '').trim();
+       if (rawLogoRight && !normalizeHeaderLogoUrl(rawLogoRight).valid) {
+          alert('رابط لوجو الهيدر الأيمن غير صالح. يرجى إدخال رابط جوجل درايف أو رابط https:// صحيح.');
+          return;
+       }
+       if (rawLogoLeft && !normalizeHeaderLogoUrl(rawLogoLeft).valid) {
+          alert('رابط لوجو الهيدر الأيسر غير صالح. يرجى إدخال رابط جوجل درايف أو رابط https:// صحيح.');
+          return;
+       }
+
        const indicator_targets = {};
        document.querySelectorAll('.target-input').forEach(inp => {
           indicator_targets[inp.getAttribute('data-ind')] = parseInt(inp.value) || 10;
@@ -5143,6 +5477,8 @@
 
        const newConf = {
           hospital_name: el('set-hospital-name').value || 'مستشفى المنيا الجامعي للعيون',
+          header_logo_right: rawLogoRight,
+          header_logo_left: rawLogoLeft,
           admin_password: el('set-pass-admin').value || 'admin',
           manager_password: el('set-pass-manager').value || 'manager',
           user_password: el('set-pass-user').value || 'user',
@@ -5164,6 +5500,7 @@
              if (el('rep-hospital-name')) el('rep-hospital-name').innerText = newConf.hospital_name;
              if (el('indiv-hospital-name')) el('indiv-hospital-name').innerText = newConf.hospital_name;
           }
+          applyHeaderLogos(newConf);
           fillDropdowns();
           renderSettingsPage();
        }).saveAppSettings(newConf);
