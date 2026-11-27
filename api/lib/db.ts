@@ -6,7 +6,7 @@ function getClient(): Client {
 
   const url = (rawUrl && rawUrl.trim() !== "" && rawUrl !== "undefined")
     ? rawUrl.trim()
-    : "file:kpis.db";
+    : "file:assessment.db";
 
   const authToken = (rawToken && rawToken.trim() !== "" && rawToken !== "undefined")
     ? rawToken.trim()

@@ -41,7 +41,7 @@ async function ensureInitialized(retryCount = 0) {
   try {
     // 1. إنشاء جدول الإعدادات
     await db.execute(`
-      CREATE TABLE IF NOT EXISTS kpis_settings (
+      CREATE TABLE IF NOT EXISTS assessment_settings (
         key TEXT PRIMARY KEY,
         value TEXT
       );
@@ -49,7 +49,7 @@ async function ensureInitialized(retryCount = 0) {
 
     // 2. إنشاء جدول البيانات
     await db.execute(`
-      CREATE TABLE IF NOT EXISTS kpis_data (
+      CREATE TABLE IF NOT EXISTS assessment_data (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         Date TEXT,
         Month INTEGER,
@@ -69,7 +69,7 @@ async function ensureInitialized(retryCount = 0) {
     `);
 
     // 3. التحقق من وجود إعدادات افتراضية، وإن لم تكن موجودة يتم إضافتها
-    const settingsCheck = await db.execute("SELECT COUNT(*) as count FROM kpis_settings");
+    const settingsCheck = await db.execute("SELECT COUNT(*) as count FROM assessment_settings");
     const count = Number(settingsCheck.rows[0].count);
     if (count === 0) {
       console.log("Seeding default settings into Turso...");
@@ -103,39 +103,39 @@ async function ensureInitialized(retryCount = 0) {
       ];
       for (const [k, v] of defaults) {
         await db.execute({
-          sql: "INSERT INTO kpis_settings (key, value) VALUES (?, ?)",
+          sql: "INSERT INTO assessment_settings (key, value) VALUES (?, ?)",
           args: [k, v]
         });
       }
     }
 
-    // Ensure Procedure column exists in kpis_data
+    // Ensure Procedure column exists in assessment_data
     try {
-      await db.execute("ALTER TABLE kpis_data ADD COLUMN Procedure TEXT");
+      await db.execute("ALTER TABLE assessment_data ADD COLUMN Procedure TEXT");
     } catch {
       // Column already exists
     }
 
     // 3b. إنشاء فهارس سريعة (Indexes) لمنع الفحص الكامل للجداول (Full Table Scan)
     try {
-      await db.execute("CREATE INDEX IF NOT EXISTS idx_kpis_data_month_year ON kpis_data (Month, Year);");
-      await db.execute("CREATE INDEX IF NOT EXISTS idx_kpis_data_month_year_ind ON kpis_data (Month, Year, Indicator);");
-      await db.execute("CREATE INDEX IF NOT EXISTS idx_kpis_data_indicator ON kpis_data (Indicator);");
-      await db.execute("CREATE INDEX IF NOT EXISTS idx_kpis_data_ind_year ON kpis_data (Indicator, Year);");
-      await db.execute("CREATE INDEX IF NOT EXISTS idx_kpis_data_ind_proc ON kpis_data (Indicator, Procedure);");
-      await db.execute("CREATE INDEX IF NOT EXISTS idx_kpis_data_ind_q ON kpis_data (Indicator, Question);");
-      await db.execute("CREATE INDEX IF NOT EXISTS idx_kpis_data_session ON kpis_data (Month, Year, Indicator, Session_Number);");
-      await db.execute("CREATE INDEX IF NOT EXISTS idx_kpis_data_target ON kpis_data (Target_Name, Target_Job_ID);");
-      await db.execute("CREATE INDEX IF NOT EXISTS idx_kpis_data_date ON kpis_data (Date);");
+      await db.execute("CREATE INDEX IF NOT EXISTS idx_assessment_data_month_year ON assessment_data (Month, Year);");
+      await db.execute("CREATE INDEX IF NOT EXISTS idx_assessment_data_month_year_ind ON assessment_data (Month, Year, Indicator);");
+      await db.execute("CREATE INDEX IF NOT EXISTS idx_assessment_data_indicator ON assessment_data (Indicator);");
+      await db.execute("CREATE INDEX IF NOT EXISTS idx_assessment_data_ind_year ON assessment_data (Indicator, Year);");
+      await db.execute("CREATE INDEX IF NOT EXISTS idx_assessment_data_ind_proc ON assessment_data (Indicator, Procedure);");
+      await db.execute("CREATE INDEX IF NOT EXISTS idx_assessment_data_ind_q ON assessment_data (Indicator, Question);");
+      await db.execute("CREATE INDEX IF NOT EXISTS idx_assessment_data_session ON assessment_data (Month, Year, Indicator, Session_Number);");
+      await db.execute("CREATE INDEX IF NOT EXISTS idx_assessment_data_target ON assessment_data (Target_Name, Target_Job_ID);");
+      await db.execute("CREATE INDEX IF NOT EXISTS idx_assessment_data_date ON assessment_data (Date);");
     } catch (idxErr) {
       console.warn("Index creation notice:", idxErr);
     }
 
-    // 4. إذا كان جدول البيانات kpis_data فارغاً، يتم بذر نتائج وجلسات تقييم أولية للشهر الحالي والسابق
-    const dataCheck = await db.execute("SELECT COUNT(*) as count FROM kpis_data");
+    // 4. إذا كان جدول البيانات assessment_data فارغاً، يتم بذر نتائج وجلسات تقييم أولية للشهر الحالي والسابق
+    const dataCheck = await db.execute("SELECT COUNT(*) as count FROM assessment_data");
     const dataCount = Number(dataCheck.rows[0].count);
     if (dataCount === 0) {
-      console.log("Seeding initial KPI evaluations into kpis_data...");
+      console.log("Seeding initial KPI evaluations into assessment_data...");
       const timestamp = new Date().toISOString();
       const seedSessions = [
         // Month 10 - 2026
@@ -169,7 +169,7 @@ async function ensureInitialized(retryCount = 0) {
         for (const k of initialKpis) {
           const isYes = s.sess % 3 !== 0; // mostly compliant with occasional non-compliance
           await db.execute({
-            sql: `INSERT INTO kpis_data (
+            sql: `INSERT INTO assessment_data (
               Date, Month, Year, Inspector, Department, Category,
               Session_Number, Indicator, Procedure, Question, Answer, Note, Timestamp,
               Target_Name, Target_Job_ID
@@ -192,15 +192,15 @@ async function ensureInitialized(retryCount = 0) {
     console.error("Database initialization error:", err);
     const errStr = String(err?.message || err);
     if ((errStr.includes("SQLITE_CORRUPT") || errStr.includes("malformed")) && retryCount === 0) {
-      console.warn("Detected corrupted SQLite database file. Re-creating kpis.db...");
+      console.warn("Detected corrupted SQLite database file. Re-creating assessment.db...");
       resetDb();
       try {
-        const dbPath = path.resolve(process.cwd(), "kpis.db");
+        const dbPath = path.resolve(process.cwd(), "assessment.db");
         if (fs.existsSync(dbPath)) {
           fs.unlinkSync(dbPath);
         }
       } catch (e) {
-        console.error("Error unlinking kpis.db:", e);
+        console.error("Error unlinking assessment.db:", e);
       }
       return ensureInitialized(1);
     }
@@ -287,7 +287,7 @@ async function getAppSettingsInternal(forceRefresh = false) {
   }
 
   // طلب الأعمدة المطلوبة فقط (SELECT key, value) مع LIMIT بدلاً من SELECT *
-  const rows = await db.execute("SELECT key, value FROM kpis_settings LIMIT 100");
+  const rows = await db.execute("SELECT key, value FROM assessment_settings LIMIT 100");
   const settings: any = {};
   for (const r of rows.rows) {
     const key = r.key as string;
@@ -343,7 +343,7 @@ async function syncQuestionToExistingSessions(indicator: string, procedure: stri
   try {
     // 1. إدراج السؤال والإجراء الجديد في كافة جلسات المؤشر المسجلة بضربة واحدة ذرية وسريعة
     const batchRes = await db.execute({
-      sql: `INSERT INTO kpis_data (Date, Month, Year, Inspector, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note, Timestamp, Target_Name, Target_Job_ID)
+      sql: `INSERT INTO assessment_data (Date, Month, Year, Inspector, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note, Timestamp, Target_Name, Target_Job_ID)
             SELECT 
               COALESCE(s.Date, s.Year || '-' || substr('0' || s.Month, -2) || '-01'),
               s.Month, s.Year,
@@ -359,12 +359,12 @@ async function syncQuestionToExistingSessions(indicator: string, procedure: stri
                      MAX(Date) as Date, MAX(Inspector) as Inspector,
                      MAX(Department) as Department, MAX(Category) as Category,
                      MAX(Target_Name) as Target_Name, MAX(Target_Job_ID) as Target_Job_ID
-              FROM kpis_data
+              FROM assessment_data
               WHERE TRIM(Indicator) = ? OR Indicator = ?
               GROUP BY Month, Year, COALESCE(Session_Number, 1)
             ) s
             WHERE NOT EXISTS (
-              SELECT 1 FROM kpis_data ex
+              SELECT 1 FROM assessment_data ex
               WHERE ex.Month = s.Month 
                 AND ex.Year = s.Year 
                 AND COALESCE(ex.Session_Number, 1) = s.Session_Number
@@ -379,13 +379,13 @@ async function syncQuestionToExistingSessions(indicator: string, procedure: stri
     // 2. إذا لم يكن لهذا المؤشر جلسات مسجلة بعد، نجلب الشهور المسجلة لباقي المؤشرات
     if (addedCount === 0) {
       const fallbackCheck = await db.execute({
-        sql: `SELECT COUNT(*) as count FROM kpis_data WHERE TRIM(Indicator) = ? OR Indicator = ?`,
+        sql: `SELECT COUNT(*) as count FROM assessment_data WHERE TRIM(Indicator) = ? OR Indicator = ?`,
         args: [indTrim, indicator]
       });
 
       if (Number(fallbackCheck.rows[0].count) === 0) {
         const otherRes = await db.execute({
-          sql: `INSERT INTO kpis_data (Date, Month, Year, Inspector, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note, Timestamp, Target_Name, Target_Job_ID)
+          sql: `INSERT INTO assessment_data (Date, Month, Year, Inspector, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note, Timestamp, Target_Name, Target_Job_ID)
                 SELECT 
                   COALESCE(s.Date, s.Year || '-' || substr('0' || s.Month, -2) || '-01'),
                   s.Month, s.Year,
@@ -399,11 +399,11 @@ async function syncQuestionToExistingSessions(indicator: string, procedure: stri
                   SELECT Month, Year, 1 as Session_Number,
                          MAX(Date) as Date, MAX(Inspector) as Inspector,
                          MAX(Department) as Department, MAX(Category) as Category
-                  FROM kpis_data
+                  FROM assessment_data
                   GROUP BY Month, Year
                 ) s
                 WHERE NOT EXISTS (
-                  SELECT 1 FROM kpis_data ex
+                  SELECT 1 FROM assessment_data ex
                   WHERE ex.Month = s.Month 
                     AND ex.Year = s.Year 
                     AND (TRIM(ex.Indicator) = ? OR ex.Indicator = ?)
@@ -417,7 +417,7 @@ async function syncQuestionToExistingSessions(indicator: string, procedure: stri
 
     // 3. تحديث اسم الإجراء إذا كان مسجلاً كـ 'عام' أو فارغاً
     await db.execute({
-      sql: `UPDATE kpis_data SET Procedure = ? 
+      sql: `UPDATE assessment_data SET Procedure = ? 
             WHERE (TRIM(Indicator) = ? OR Indicator = ?) 
               AND (TRIM(Question) = ? OR Question = ?) 
               AND (Procedure IS NULL OR TRIM(Procedure) = '' OR TRIM(Procedure) = 'عام')`,
@@ -438,7 +438,7 @@ async function removeQuestionFromExistingSessions(indicator: string, question: s
   const qClean = qTrim.replace(/[\?\؟\r\n\t]/g, '').trim();
 
   const delRes = await db.execute({
-    sql: `DELETE FROM kpis_data 
+    sql: `DELETE FROM assessment_data 
           WHERE (TRIM(Indicator) = ? OR Indicator = ?) 
             AND (
               TRIM(Question) = ? 
@@ -534,7 +534,7 @@ export default async function handler(req: any, res: any) {
             val = JSON.stringify(val);
           }
           await db.execute({
-            sql: "INSERT OR REPLACE INTO kpis_settings (key, value) VALUES (?, ?)",
+            sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
             args: [k, val]
           });
         }
@@ -567,6 +567,8 @@ export default async function handler(req: any, res: any) {
           }
         }
 
+        updateCachedSettingsInMemory(newSettings);
+        invalidateKpiDataCaches();
         result = true;
         break;
       }
@@ -608,7 +610,7 @@ export default async function handler(req: any, res: any) {
 
         // استعلام محدد الأعمدة فقط مع استخدام الفهرس و LIMIT
         const query = await db.execute({
-          sql: "SELECT Session_Number, Answer FROM kpis_data WHERE Month = ? AND Year = ? AND Indicator = ? LIMIT 2500",
+          sql: "SELECT Session_Number, Answer FROM assessment_data WHERE Month = ? AND Year = ? AND Indicator = ? LIMIT 2500",
           args: [m, y, indicator]
         });
 
@@ -671,7 +673,7 @@ export default async function handler(req: any, res: any) {
         for (const ans of form.answers) {
           const proc = ans.procedure || procMap[`${form.indicator}___${ans.question}`] || 'عام';
           await db.execute({
-            sql: `INSERT INTO kpis_data (
+            sql: `INSERT INTO assessment_data (
               Date, Month, Year, Inspector, Department, Category, 
               Session_Number, Indicator, Procedure, Question, Answer, Note, Timestamp,
               Target_Name, Target_Job_ID
@@ -713,7 +715,7 @@ export default async function handler(req: any, res: any) {
         const [y, m] = monthStr.split('-').map(Number);
         const procMap = await getQuestionToProcedureMap();
 
-        let sql = "SELECT id, Month, Year, Date, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note FROM kpis_data WHERE Month = ? AND Year = ?";
+        let sql = "SELECT id, Month, Year, Date, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note FROM assessment_data WHERE Month = ? AND Year = ?";
         const sqlArgs: any[] = [m, y];
         if (indicatorFilter) {
           sql += " AND Indicator = ?";
@@ -763,7 +765,7 @@ export default async function handler(req: any, res: any) {
             COUNT(DISTINCT Session_Number) as sessionsCount,
             SUM(CASE WHEN Answer = 'Yes' THEN 1 ELSE 0 END) as totalYes,
             SUM(CASE WHEN Answer IN ('Yes', 'No') THEN 1 ELSE 0 END) as totalValid
-          FROM kpis_data
+          FROM assessment_data
         `;
         const sqlArgs: any[] = [];
         if (monthFilter && monthFilter !== 'all') {
@@ -805,7 +807,7 @@ export default async function handler(req: any, res: any) {
 
         if (items === 'all' || !Array.isArray(items) || items.length === 0) {
           const query = await db.execute({
-            sql: "SELECT id, Month, Year, Date, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note FROM kpis_data ORDER BY Year DESC, Month DESC, Indicator ASC, id ASC LIMIT 5000"
+            sql: "SELECT id, Month, Year, Date, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note FROM assessment_data ORDER BY Year DESC, Month DESC, Indicator ASC, id ASC LIMIT 5000"
           });
           for (const r of query.rows) {
             const ind = String(r.Indicator || '').trim();
@@ -831,7 +833,7 @@ export default async function handler(req: any, res: any) {
             if (!item.month || !item.indicator) continue;
             const [y, m] = item.month.split('-').map(Number);
             const query = await db.execute({
-              sql: "SELECT id, Month, Year, Date, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note FROM kpis_data WHERE Month = ? AND Year = ? AND Indicator = ? ORDER BY id ASC LIMIT 2000",
+              sql: "SELECT id, Month, Year, Date, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note FROM assessment_data WHERE Month = ? AND Year = ? AND Indicator = ? ORDER BY id ASC LIMIT 2000",
               args: [m, y, item.indicator]
             });
             for (const r of query.rows) {
@@ -860,7 +862,7 @@ export default async function handler(req: any, res: any) {
       case 'fetchAllResultsForExcel': {
         const procMap = await getQuestionToProcedureMap();
         const query = await db.execute({
-          sql: "SELECT id, Month, Year, Date, Inspector, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note, Target_Name, Target_Job_ID FROM kpis_data ORDER BY Year DESC, Month DESC, Indicator ASC, COALESCE(Session_Number, 1) ASC, id ASC LIMIT 15000"
+          sql: "SELECT id, Month, Year, Date, Inspector, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note, Target_Name, Target_Job_ID FROM assessment_data ORDER BY Year DESC, Month DESC, Indicator ASC, COALESCE(Session_Number, 1) ASC, id ASC LIMIT 15000"
         });
         result = query.rows.map(r => {
           const ind = String(r.Indicator || '').trim();
@@ -896,7 +898,7 @@ export default async function handler(req: any, res: any) {
         const [y, m] = monthStr.split('-').map(Number);
         const procMap = await getQuestionToProcedureMap();
         const query = await db.execute({
-          sql: "SELECT id, Date, Month, Year, Inspector, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note, Target_Name FROM kpis_data WHERE Month = ? AND Year = ? AND Indicator = ? ORDER BY Session_Number ASC, id ASC LIMIT 2000",
+          sql: "SELECT id, Date, Month, Year, Inspector, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note, Target_Name FROM assessment_data WHERE Month = ? AND Year = ? AND Indicator = ? ORDER BY Session_Number ASC, id ASC LIMIT 2000",
           args: [m, y, indicator]
         });
         result = query.rows.map(r => {
@@ -928,7 +930,7 @@ export default async function handler(req: any, res: any) {
           for (const rec of recordsToUpdate) {
             if (rec.id) {
               await db.execute({
-                sql: "UPDATE kpis_data SET Answer = ?, Note = ?, Department = ?, Category = ? WHERE id = ?",
+                sql: "UPDATE assessment_data SET Answer = ?, Note = ?, Department = ?, Category = ? WHERE id = ?",
                 args: [rec.answer, rec.note || '', rec.department || '', rec.category || '', rec.id]
               });
             }
@@ -948,7 +950,7 @@ export default async function handler(req: any, res: any) {
         }
         const [y, m] = monthStr.split('-').map(Number);
         await db.execute({
-          sql: "DELETE FROM kpis_data WHERE Month = ? AND Year = ? AND Indicator = ?",
+          sql: "DELETE FROM assessment_data WHERE Month = ? AND Year = ? AND Indicator = ?",
           args: [m, y, indicator]
         });
         // تحديث الذاكرة فوراً وإلغاء الكاش عند الحذف
@@ -971,7 +973,7 @@ export default async function handler(req: any, res: any) {
         for (const r of records) {
           const proc = r.procedure || procMap[`${targetIndicator}___${r.question}`] || 'عام';
           await db.execute({
-            sql: `INSERT INTO kpis_data (
+            sql: `INSERT INTO assessment_data (
               Date, Month, Year, Inspector, Department, Category, Session_Number,
               Indicator, Procedure, Question, Answer, Note, Timestamp, Target_Name, Target_Job_ID
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1013,7 +1015,7 @@ export default async function handler(req: any, res: any) {
         const [y, m] = monthStr.split('-').map(Number);
         // استعلام محدد الأعمدة فقط مع LIMIT بدلاً من SELECT *
         const query = await db.execute({
-          sql: "SELECT id, Date, Month, Year, Inspector, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note, Target_Name, Target_Job_ID FROM kpis_data WHERE Month = ? AND Year = ? AND Indicator = ? ORDER BY Session_Number ASC, id ASC LIMIT 3000",
+          sql: "SELECT id, Date, Month, Year, Inspector, Department, Category, Session_Number, Indicator, Procedure, Question, Answer, Note, Target_Name, Target_Job_ID FROM assessment_data WHERE Month = ? AND Year = ? AND Indicator = ? ORDER BY Session_Number ASC, id ASC LIMIT 3000",
           args: [m, y, indicator]
         });
 
@@ -1086,7 +1088,7 @@ export default async function handler(req: any, res: any) {
               }
 
               await db.execute({
-                sql: `INSERT INTO kpis_data (
+                sql: `INSERT INTO assessment_data (
                   Date, Month, Year, Inspector, Department, Category, Session_Number,
                   Indicator, Procedure, Question, Answer, Note, Timestamp, Target_Name, Target_Job_ID
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1156,22 +1158,22 @@ export default async function handler(req: any, res: any) {
         }
 
         await db.execute({
-          sql: "INSERT OR REPLACE INTO kpis_settings (key, value) VALUES (?, ?)",
+          sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
           args: ['indicators', JSON.stringify(remainingIndicators)]
         });
 
-        // 2. حذف الإجراء وجميع أسئلته من جدول تقارير المؤشر kpis_data
+        // 2. حذف الإجراء وجميع أسئلته من جدول تقارير المؤشر assessment_data
         let deletedRowsCount = 0;
         if (questionsToDelete.length > 0) {
           const placeholders = questionsToDelete.map(() => '?').join(',');
           const delRes = await db.execute({
-            sql: `DELETE FROM kpis_data WHERE Indicator = ? AND (TRIM(Procedure) = ? OR TRIM(Procedure) IS NULL OR Procedure = '' OR Question IN (${placeholders}))`,
+            sql: `DELETE FROM assessment_data WHERE Indicator = ? AND (TRIM(Procedure) = ? OR TRIM(Procedure) IS NULL OR Procedure = '' OR Question IN (${placeholders}))`,
             args: [indicator, procedure, ...questionsToDelete]
           });
           deletedRowsCount = delRes.rowsAffected || 0;
         } else {
           const delRes = await db.execute({
-            sql: "DELETE FROM kpis_data WHERE Indicator = ? AND (TRIM(Procedure) = ? OR Procedure = ?)",
+            sql: "DELETE FROM assessment_data WHERE Indicator = ? AND (TRIM(Procedure) = ? OR Procedure = ?)",
             args: [indicator, procedure, procedure]
           });
           deletedRowsCount = delRes.rowsAffected || 0;
@@ -1216,7 +1218,7 @@ export default async function handler(req: any, res: any) {
 
         if (modified) {
           await db.execute({
-            sql: "INSERT OR REPLACE INTO kpis_settings (key, value) VALUES (?, ?)",
+            sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
             args: ['indicators', JSON.stringify(indicators)]
           });
         }
@@ -1224,7 +1226,7 @@ export default async function handler(req: any, res: any) {
         let updatedHistoricalCount = 0;
         if (updateHistorical !== false) {
           const updRes = await db.execute({
-            sql: "UPDATE kpis_data SET Procedure = ? WHERE Indicator = ? AND (TRIM(Procedure) = ? OR Procedure = ?)",
+            sql: "UPDATE assessment_data SET Procedure = ? WHERE Indicator = ? AND (TRIM(Procedure) = ? OR Procedure = ?)",
             args: [newProc, indicator, oldProc, oldProc]
           });
           updatedHistoricalCount = updRes.rowsAffected || 0;
@@ -1287,12 +1289,12 @@ export default async function handler(req: any, res: any) {
             depts: []
           });
           await db.execute({
-            sql: "INSERT OR REPLACE INTO kpis_settings (key, value) VALUES (?, ?)",
+            sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
             args: ['indicators', JSON.stringify(indicators)]
           });
         }
 
-        // 2. إضافة الإجراء والسؤال الجديد إلى جميع التقارير والجلسات المسجلة مسبقاً لهذا المؤشر في جدول kpis_data
+        // 2. إضافة الإجراء والسؤال الجديد إلى جميع التقارير والجلسات المسجلة مسبقاً لهذا المؤشر في جدول assessment_data
         let addedToSessionsCount = 0;
         if (addToExistingReports !== false) {
           addedToSessionsCount = await syncQuestionToExistingSessions(indicator, procedure, question);
@@ -1320,7 +1322,7 @@ export default async function handler(req: any, res: any) {
         const targetInd = cleanStr(indicator);
         const targetQ = cleanStr(question);
 
-        // 1. حذف السؤال من الإعدادات kpis_settings
+        // 1. حذف السؤال من الإعدادات assessment_settings
         const settings = await getAppSettingsInternal();
         const indicators = (settings.indicators || []).filter((i: any) => {
           const itemInd = cleanStr(i.indicator);
@@ -1328,11 +1330,11 @@ export default async function handler(req: any, res: any) {
           return !(itemInd === targetInd && itemQ === targetQ);
         });
         await db.execute({
-          sql: "INSERT OR REPLACE INTO kpis_settings (key, value) VALUES (?, ?)",
+          sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
           args: ['indicators', JSON.stringify(indicators)]
         });
 
-        // 2. حذف وإلغاء السؤال نهائياً من جميع النتائج وسجلات التقييم المحفوظة في جدول kpis_data
+        // 2. حذف وإلغاء السؤال نهائياً من جميع النتائج وسجلات التقييم المحفوظة في جدول assessment_data
         const deletedRows = await removeQuestionFromExistingSessions(indicator, question);
 
         // تحديث الذاكرة محلياً فوراً
@@ -1358,7 +1360,7 @@ export default async function handler(req: any, res: any) {
           break;
         }
 
-        // 1. Update kpis_settings (indicators array and indicator_targets object)
+        // 1. Update assessment_settings (indicators array and indicator_targets object)
         const settings = await getAppSettingsInternal();
         let indicators = settings.indicators || [];
         let modified = false;
@@ -1378,19 +1380,19 @@ export default async function handler(req: any, res: any) {
         }
 
         await db.execute({
-          sql: "INSERT OR REPLACE INTO kpis_settings (key, value) VALUES (?, ?)",
+          sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
           args: ['indicators', JSON.stringify(indicators)]
         });
         await db.execute({
-          sql: "INSERT OR REPLACE INTO kpis_settings (key, value) VALUES (?, ?)",
+          sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
           args: ['indicator_targets', JSON.stringify(targets)]
         });
 
-        // 2. Update historical data in kpis_data if requested
+        // 2. Update historical data in assessment_data if requested
         let updatedRecordsCount = 0;
         if (updateHistorical !== false) {
           const updateRes = await db.execute({
-            sql: "UPDATE kpis_data SET Indicator = ? WHERE Indicator = ?",
+            sql: "UPDATE assessment_data SET Indicator = ? WHERE Indicator = ?",
             args: [newName, oldName]
           });
           updatedRecordsCount = updateRes.rowsAffected || 0;
@@ -1408,7 +1410,7 @@ export default async function handler(req: any, res: any) {
         // استعلام محدد الأعمدة بدقة مع تصفية وفهرس و LIMIT بدلاً من SELECT *
         const query = await db.execute(`
           SELECT Date, Month, Year, Inspector, Department, Category, Session_Number, Indicator, Question, Answer, Note, Target_Name, Target_Job_ID 
-          FROM kpis_data 
+          FROM assessment_data 
           WHERE (Target_Name IS NOT NULL AND TRIM(Target_Name) != '') OR (Target_Job_ID IS NOT NULL AND TRIM(Target_Job_ID) != '')
           ORDER BY Year DESC, Month DESC, id DESC
           LIMIT 3000
@@ -1499,7 +1501,7 @@ export default async function handler(req: any, res: any) {
 
         // 2. طلب الأعمدة المطلوبة فقط (Month, Department, Category, Answer) مع LIMIT 10000 بدلاً من SELECT *
         const query = await db.execute({
-          sql: "SELECT Month, Department, Category, Answer FROM kpis_data WHERE Indicator = ? AND Year = ? LIMIT 10000",
+          sql: "SELECT Month, Department, Category, Answer FROM assessment_data WHERE Indicator = ? AND Year = ? LIMIT 10000",
           args: [indicator, targetYear]
         });
         const data = query.rows;

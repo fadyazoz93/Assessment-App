@@ -14,15 +14,15 @@
 #### التطبيق الفعلي في المشروع (`api/index.ts`):
 ```sql
 -- الفهارس المنشأة تلقائياً عند تهيئة النظام:
-CREATE INDEX IF NOT EXISTS idx_kpis_data_month_year ON kpis_data (Month, Year);
-CREATE INDEX IF NOT EXISTS idx_kpis_data_month_year_ind ON kpis_data (Month, Year, Indicator);
-CREATE INDEX IF NOT EXISTS idx_kpis_data_indicator ON kpis_data (Indicator);
-CREATE INDEX IF NOT EXISTS idx_kpis_data_ind_year ON kpis_data (Indicator, Year);
-CREATE INDEX IF NOT EXISTS idx_kpis_data_ind_proc ON kpis_data (Indicator, Procedure);
-CREATE INDEX IF NOT EXISTS idx_kpis_data_ind_q ON kpis_data (Indicator, Question);
-CREATE INDEX IF NOT EXISTS idx_kpis_data_session ON kpis_data (Month, Year, Indicator, Session_Number);
-CREATE INDEX IF NOT EXISTS idx_kpis_data_target ON kpis_data (Target_Name, Target_Job_ID);
-CREATE INDEX IF NOT EXISTS idx_kpis_data_date ON kpis_data (Date);
+CREATE INDEX IF NOT EXISTS idx_assessment_data_month_year ON assessment_data (Month, Year);
+CREATE INDEX IF NOT EXISTS idx_assessment_data_month_year_ind ON assessment_data (Month, Year, Indicator);
+CREATE INDEX IF NOT EXISTS idx_assessment_data_indicator ON assessment_data (Indicator);
+CREATE INDEX IF NOT EXISTS idx_assessment_data_ind_year ON assessment_data (Indicator, Year);
+CREATE INDEX IF NOT EXISTS idx_assessment_data_ind_proc ON assessment_data (Indicator, Procedure);
+CREATE INDEX IF NOT EXISTS idx_assessment_data_ind_q ON assessment_data (Indicator, Question);
+CREATE INDEX IF NOT EXISTS idx_assessment_data_session ON assessment_data (Month, Year, Indicator, Session_Number);
+CREATE INDEX IF NOT EXISTS idx_assessment_data_target ON assessment_data (Target_Name, Target_Job_ID);
+CREATE INDEX IF NOT EXISTS idx_assessment_data_date ON assessment_data (Date);
 ```
 
 ---
@@ -56,7 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_kpis_data_date ON kpis_data (Date);
 #### أمثلة من الكود:
 ```ts
 // 1. طلب أعمدة محددة للإعدادات
-SELECT key, value FROM kpis_settings LIMIT 100
+SELECT key, value FROM assessment_settings LIMIT 100
 
 // 2. تجميع التقارير في سطر واحد لكل مؤشر/شهر
 SELECT Month, Year, Indicator,
@@ -64,13 +64,13 @@ SELECT Month, Year, Indicator,
        COUNT(DISTINCT Session_Number) as sessionsCount,
        SUM(CASE WHEN Answer = 'Yes' THEN 1 ELSE 0 END) as totalYes,
        SUM(CASE WHEN Answer IN ('Yes', 'No') THEN 1 ELSE 0 END) as totalValid
-FROM kpis_data
+FROM assessment_data
 GROUP BY Year, Month, Indicator
 ORDER BY Year DESC, Month DESC, Indicator ASC
 LIMIT 500
 
 // 3. لوحة المؤشرات
-SELECT Month, Department, Category, Answer FROM kpis_data WHERE Indicator = ? AND Year = ? LIMIT 10000
+SELECT Month, Department, Category, Answer FROM assessment_data WHERE Indicator = ? AND Year = ? LIMIT 10000
 ```
 
 ---
