@@ -353,8 +353,8 @@
       }
       .print-header img.custom-header-logo {
         display: inline-block !important;
-        max-height: 52px !important;
-        max-width: 110px !important;
+        max-height: 68px !important;
+        max-width: 140px !important;
         width: auto !important;
         height: auto !important;
         object-fit: contain !important;
@@ -378,38 +378,38 @@
 
   <!-- Clinical Sticky Frosted Header -->
   <header class="clinical-header sticky top-0 z-30 no-print flex-shrink-0">
-    <div class="max-w-7xl mx-auto px-4 h-16 flex justify-between items-center gap-3">
+    <div class="max-w-7xl mx-auto px-4 md:px-6 h-20 md:h-24 flex justify-between items-center gap-4">
       <!-- Brand Identity -->
-      <div class="flex items-center gap-3 min-w-0">
-        <div class="w-10 h-10 rounded-2xl bg-[#0D9488]/10 border border-[#0D9488]/20 flex items-center justify-center flex-shrink-0 p-1 overflow-hidden">
-          <img id="app-header-logo-right" src="/favicon.svg" alt="شعار التقييمات الدورية" class="w-8 h-8 object-contain rounded-lg" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '/favicon.svg')">
+      <div class="flex items-center gap-3.5 min-w-0">
+        <div class="w-14 h-14 md:w-16 md:h-16 rounded-2xl bg-[#0D9488]/10 border border-[#0D9488]/20 flex items-center justify-center flex-shrink-0 p-1.5 overflow-hidden">
+          <img id="app-header-logo-right" src="/favicon.svg" alt="شعار التقييمات الدورية" class="w-12 h-12 md:w-14 md:h-14 object-contain rounded-lg" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '/favicon.svg')">
         </div>
         <div class="min-w-0">
-          <h1 class="font-bold text-base md:text-lg text-slate-900 leading-tight truncate">التقييمات الدورية</h1>
-          <p id="brand-name" class="text-[11px] text-slate-500 font-medium truncate">مستشفى المنيا الجامعي للعيون</p>
+          <h1 class="font-bold text-lg md:text-2xl text-slate-900 leading-tight truncate">التقييمات الدورية</h1>
+          <p id="brand-name" class="text-xs md:text-sm text-slate-500 font-medium truncate mt-0.5">مستشفى المنيا الجامعي للعيون</p>
         </div>
       </div>
 
       <!-- Desktop Navigation -->
       <nav class="hidden lg:flex gap-1.5 text-sm font-semibold items-center whitespace-nowrap">
-        <button type="button" onclick="nav('home')" data-page="home" class="nav-btn active-nav px-3 py-2 rounded-xl flex items-center gap-2 whitespace-nowrap">
-          <span class="nav-icon"><i class="fas fa-chart-line text-xs"></i></span>
+        <button type="button" onclick="nav('home')" data-page="home" class="nav-btn active-nav px-3.5 py-2.5 rounded-xl flex items-center gap-2 whitespace-nowrap">
+          <span class="nav-icon"><i class="fas fa-chart-line text-sm"></i></span>
           <span>لوحة القيادة</span>
         </button>
-        <button type="button" onclick="nav('entry')" data-page="entry" class="nav-btn nav-entry hidden px-3 py-2 rounded-xl flex items-center gap-2 whitespace-nowrap">
-          <span class="nav-icon"><i class="fas fa-clipboard-check text-xs"></i></span>
+        <button type="button" onclick="nav('entry')" data-page="entry" class="nav-btn nav-entry hidden px-3.5 py-2.5 rounded-xl flex items-center gap-2 whitespace-nowrap">
+          <span class="nav-icon"><i class="fas fa-clipboard-check text-sm"></i></span>
           <span>إدخال تقييم</span>
         </button>
-        <button type="button" onclick="nav('report')" data-page="report" class="nav-btn px-3 py-2 rounded-xl flex items-center gap-2 whitespace-nowrap">
-          <span class="nav-icon"><i class="fas fa-file-medical-alt text-xs"></i></span>
+        <button type="button" onclick="nav('report')" data-page="report" class="nav-btn px-3.5 py-2.5 rounded-xl flex items-center gap-2 whitespace-nowrap">
+          <span class="nav-icon"><i class="fas fa-file-medical-alt text-sm"></i></span>
           <span>التقارير</span>
         </button>
-        <button type="button" onclick="nav('individuals')" data-page="individuals" class="nav-btn px-3 py-2 rounded-xl flex items-center gap-2 whitespace-nowrap">
-          <span class="nav-icon"><i class="fas fa-user-nurse text-xs"></i></span>
+        <button type="button" onclick="nav('individuals')" data-page="individuals" class="nav-btn px-3.5 py-2.5 rounded-xl flex items-center gap-2 whitespace-nowrap">
+          <span class="nav-icon"><i class="fas fa-user-nurse text-sm"></i></span>
           <span>التقييمات الفردية</span>
         </button>
-        <button type="button" onclick="nav('settings')" data-page="settings" class="nav-btn nav-settings hidden px-3 py-2 rounded-xl flex items-center gap-2 whitespace-nowrap">
-          <span class="nav-icon"><i class="fas fa-sliders-h text-xs"></i></span>
+        <button type="button" onclick="nav('settings')" data-page="settings" class="nav-btn nav-settings hidden px-3.5 py-2.5 rounded-xl flex items-center gap-2 whitespace-nowrap">
+          <span class="nav-icon"><i class="fas fa-sliders-h text-sm"></i></span>
           <span>الإعدادات</span>
         </button>
       </nav>
@@ -449,8 +449,8 @@
           <i class="fas fa-bars"></i>
         </button>
 
-        <div id="app-header-logo-left-wrap" class="hidden w-10 h-10 rounded-2xl bg-[#0D9488]/10 border border-[#0D9488]/20 flex items-center justify-center flex-shrink-0 p-1 overflow-hidden">
-          <img id="app-header-logo-left" alt="لوجو يسار" class="w-8 h-8 object-contain rounded-lg" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">
+        <div id="app-header-logo-left-wrap" class="hidden w-14 h-14 md:w-16 md:h-16 rounded-2xl bg-[#0D9488]/10 border border-[#0D9488]/20 flex items-center justify-center flex-shrink-0 p-1.5 overflow-hidden">
+          <img id="app-header-logo-left" alt="لوجو يسار" class="w-12 h-12 md:w-14 md:h-14 object-contain rounded-lg" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">
         </div>
       </div>
     </div>
@@ -1630,18 +1630,18 @@
                    <!-- Print Header (Preserved for print) -->
                    <tr class="hidden print-table-row">
                       <td colspan="7" class="bg-white">
-                        <div class="border-b-2 border-gray-800 pb-4 mb-6 text-center print-header">
-                           <div class="flex items-center justify-between gap-3">
-                              <div class="w-24 flex justify-start items-center flex-shrink-0">
-                                 <img id="indiv-logo-right" alt="لوجو يمين" class="custom-header-logo hidden max-h-14 max-w-[100px] object-contain" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">
+                        <div class="border-b-2 border-gray-800 pb-5 mb-6 text-center print-header">
+                           <div class="flex items-center justify-between gap-4">
+                              <div class="w-28 md:w-32 flex justify-start items-center flex-shrink-0">
+                                 <img id="indiv-logo-right" alt="لوجو يمين" class="custom-header-logo hidden max-h-16 md:max-h-20 max-w-[130px] object-contain" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">
                               </div>
                               <div class="flex-1 text-center">
-                                 <h1 id="indiv-hospital-name" class="text-xl font-bold text-gray-900">مستشفى المنيا الجامعي للعيون</h1>
-                                 <p class="text-gray-600 text-sm">التقييمات الدورية - تقييمات الأداء الفردية</p>
+                                 <h1 id="indiv-hospital-name" class="text-xl md:text-2xl font-bold text-gray-900">مستشفى المنيا الجامعي للعيون</h1>
+                                 <p class="text-gray-600 text-sm mt-0.5">التقييمات الدورية - تقييمات الأداء الفردية</p>
                                  <p id="indiv-print-title" class="font-bold text-indigo-800 mt-1"></p>
                               </div>
-                              <div class="w-24 flex justify-end items-center flex-shrink-0">
-                                 <img id="indiv-logo-left" alt="لوجو يسار" class="custom-header-logo hidden max-h-14 max-w-[100px] object-contain" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">
+                              <div class="w-28 md:w-32 flex justify-end items-center flex-shrink-0">
+                                 <img id="indiv-logo-left" alt="لوجو يسار" class="custom-header-logo hidden max-h-16 md:max-h-20 max-w-[130px] object-contain" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">
                               </div>
                            </div>
                         </div>
@@ -4131,31 +4131,31 @@
              <div class="report-print-page bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6 print:m-0 print:p-0 print:border-none print:shadow-none ${groupIdx > 0 ? 'print-break-before' : ''}" style="${groupIdx > 0 ? 'page-break-before: always !important; break-before: page !important;' : ''}">
                 
                 <!-- Official Print Header with Optional Saved Right/Left Google Drive Logos -->
-                <div class="border-b-2 border-indigo-900 pb-2 mb-3 text-center print-header">
+                <div class="border-b-2 border-indigo-900 pb-3 mb-3 text-center print-header">
                    ${(() => {
                       const rightInfo = normalizeHeaderLogoUrl(config && config.header_logo_right);
                       const leftInfo = normalizeHeaderLogoUrl(config && config.header_logo_left);
                       const hasAnyLogo = !!(rightInfo.src || leftInfo.src);
                       if (!hasAnyLogo) {
                          return `
-                            <h1 class="text-lg md:text-xl font-black text-gray-900">${hospitalName}</h1>
-                            <p class="text-xs text-gray-600 mt-0.5">التقييمات الدورية - تقرير مؤشرات الأداء</p>
+                            <h1 class="text-xl md:text-2xl font-black text-gray-900">${hospitalName}</h1>
+                            <p class="text-xs md:text-sm text-gray-600 mt-0.5">التقييمات الدورية - تقرير مؤشرات الأداء</p>
                          `;
                       }
                       const rightImg = rightInfo.src
-                         ? `<img src="${escapeAttr(rightInfo.src)}" data-fallback="${escapeAttr(rightInfo.fallback)}" alt="لوجو يمين" class="custom-header-logo max-h-14 max-w-[110px] object-contain" onerror="handleLogoImgError(this, '')">`
+                         ? `<img src="${escapeAttr(rightInfo.src)}" data-fallback="${escapeAttr(rightInfo.fallback)}" alt="لوجو يمين" class="custom-header-logo max-h-16 md:max-h-20 max-w-[135px] object-contain" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">`
                          : '';
                       const leftImg = leftInfo.src
-                         ? `<img src="${escapeAttr(leftInfo.src)}" data-fallback="${escapeAttr(leftInfo.fallback)}" alt="لوجو يسار" class="custom-header-logo max-h-14 max-w-[110px] object-contain" onerror="handleLogoImgError(this, '')">`
+                         ? `<img src="${escapeAttr(leftInfo.src)}" data-fallback="${escapeAttr(leftInfo.fallback)}" alt="لوجو يسار" class="custom-header-logo max-h-16 md:max-h-20 max-w-[135px] object-contain" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">`
                          : '';
                       return `
-                         <div class="flex items-center justify-between gap-3">
-                            <div class="w-24 flex justify-start items-center flex-shrink-0">${rightImg}</div>
+                         <div class="flex items-center justify-between gap-4 py-1">
+                            <div class="w-28 md:w-32 flex justify-start items-center flex-shrink-0">${rightImg}</div>
                             <div class="flex-1 text-center">
-                               <h1 class="text-lg md:text-xl font-black text-gray-900">${hospitalName}</h1>
-                               <p class="text-xs text-gray-600 mt-0.5">التقييمات الدورية - تقرير مؤشرات الأداء</p>
+                               <h1 class="text-xl md:text-2xl font-black text-gray-900">${hospitalName}</h1>
+                               <p class="text-xs md:text-sm text-gray-600 mt-0.5">التقييمات الدورية - تقرير مؤشرات الأداء</p>
                             </div>
-                            <div class="w-24 flex justify-end items-center flex-shrink-0">${leftImg}</div>
+                            <div class="w-28 md:w-32 flex justify-end items-center flex-shrink-0">${leftImg}</div>
                          </div>
                       `;
                    })()}
