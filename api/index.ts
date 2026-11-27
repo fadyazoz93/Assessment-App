@@ -28,6 +28,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "http";
+import { createClient } from "@libsql/client";
 import { db, resetDb } from "./lib/db.js";
 import fs from "fs";
 import path from "path";
@@ -82,8 +83,193 @@ async function ensureInitialized(retryCount = 0) {
       );
     `);
 
+    // Ensure Procedure column exists in assessment_data
+    try {
+      await db.execute("ALTER TABLE assessment_data ADD COLUMN Procedure TEXT");
+    } catch {
+      // Column already exists
+    }
+
+    // 2b. نقل آمن لمرة واحدة للبيانات القديمة من جداول kpis_* (في Turso أو ملف kpis.db المحلي) دون حذف أو تعديل الجداول القديمة
+    try {
+      const migFlag = await db.execute({
+        sql: "SELECT value FROM assessment_settings WHERE key = ? LIMIT 1",
+        args: ['migrated_from_kpis']
+      });
+
+      if (migFlag.rows.length === 0) {
+        // حفظ روابط اللوجوهات إن كان المستخدم قد أدخلها مسبقاً في assessment_settings
+        const existingLogosRes = await db.execute(
+          "SELECT key, value FROM assessment_settings WHERE key IN ('header_logo_right', 'header_logo_left')"
+        );
+        const preservedLogos: Record<string, string> = {};
+        for (const r of existingLogosRes.rows) {
+          const k = String(r.key || '');
+          const v = sanitizeLogoUrl(r.value);
+          if (k && v) preservedLogos[k] = v;
+        }
+
+        const isOnlyDefaultSeedData = async () => {
+          const res = await db.execute(`
+            SELECT COUNT(*) as total,
+                   SUM(CASE WHEN Target_Name IN ('د. كريم أحمد', 'مريم علي', 'د. مصطفى خالد', 'فاطمة محمود', 'حسن عبد الله') AND Date LIKE '2026-%' THEN 1 ELSE 0 END) as seedCount
+            FROM assessment_data
+          `);
+          const total = Number(res.rows[0]?.total || 0);
+          const seedCount = Number(res.rows[0]?.seedCount || 0);
+          return total === 0 || (total <= 16 && total === seedCount);
+        };
+
+        // المسار 1: فحص وجود جداول kpis_settings و kpis_data داخل نفس قاعدة بيانات Turso
+        const legacyTablesRes = await db.execute(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('kpis_settings', 'kpis_data')"
+        );
+        const legacyNames = new Set(legacyTablesRes.rows.map(r => String(r.name)));
+        let migratedAny = false;
+
+        if (legacyNames.has('kpis_settings')) {
+          const legacySettingsCount = await db.execute("SELECT COUNT(*) as count FROM kpis_settings");
+          if (Number(legacySettingsCount.rows[0]?.count || 0) > 0) {
+            await db.execute(
+              "INSERT OR REPLACE INTO assessment_settings (key, value) SELECT key, value FROM kpis_settings"
+            );
+            for (const [lk, lv] of Object.entries(preservedLogos)) {
+              await db.execute({
+                sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+                args: [lk, lv]
+              });
+            }
+            migratedAny = true;
+            console.log("Migrated settings from kpis_settings -> assessment_settings (non-destructive).");
+          }
+        }
+
+        if (legacyNames.has('kpis_data')) {
+          const legacyDataCount = await db.execute("SELECT COUNT(*) as count FROM kpis_data");
+          if (Number(legacyDataCount.rows[0]?.count || 0) > 0) {
+            const colsRes = await db.execute("PRAGMA table_info(kpis_data)");
+            const colNames = new Set(colsRes.rows.map(r => String(r.name)));
+            const procExpr = colNames.has('Procedure') ? 'Procedure' : "''";
+            const targetNameExpr = colNames.has('Target_Name') ? 'Target_Name' : "''";
+            const targetJobExpr = colNames.has('Target_Job_ID') ? 'Target_Job_ID' : "''";
+
+            if (await isOnlyDefaultSeedData()) {
+              await db.execute("DELETE FROM assessment_data");
+            }
+
+            await db.execute(`
+              INSERT INTO assessment_data (
+                Date, Month, Year, Inspector, Department, Category,
+                Session_Number, Indicator, Procedure, Question, Answer, Note, Timestamp,
+                Target_Name, Target_Job_ID
+              )
+              SELECT
+                Date, Month, Year, Inspector, Department, Category,
+                Session_Number, Indicator, ${procExpr}, Question, Answer, Note, Timestamp,
+                ${targetNameExpr}, ${targetJobExpr}
+              FROM kpis_data
+            `);
+            migratedAny = true;
+            console.log("Migrated rows from kpis_data -> assessment_data (non-destructive).");
+          }
+        }
+
+        // المسار 2: عند التشغيل المحلي بدون TURSO_DATABASE_URL ووجود ملف kpis.db سابق بجانب assessment.db
+        const rawTursoUrl = process.env.TURSO_DATABASE_URL;
+        const isLocalFallback = !rawTursoUrl || rawTursoUrl.trim() === '' || rawTursoUrl === 'undefined';
+        if (!migratedAny && isLocalFallback) {
+          const legacyDbPath = path.resolve(process.cwd(), "kpis.db");
+          if (legacyDbPath.startsWith(process.cwd() + path.sep) && fs.existsSync(legacyDbPath)) {
+            const legacyClient = createClient({ url: "file:kpis.db" });
+            try {
+              const localLegacyTables = await legacyClient.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('kpis_settings', 'kpis_data')"
+              );
+              const localNames = new Set(localLegacyTables.rows.map(r => String(r.name)));
+
+              if (localNames.has('kpis_settings')) {
+                const sRows = await legacyClient.execute("SELECT key, value FROM kpis_settings LIMIT 200");
+                if (sRows.rows.length > 0) {
+                  for (const r of sRows.rows) {
+                    const k = String(r.key || '');
+                    if (!k) continue;
+                    await db.execute({
+                      sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+                      args: [k, r.value !== null && r.value !== undefined ? String(r.value) : '']
+                    });
+                  }
+                  for (const [lk, lv] of Object.entries(preservedLogos)) {
+                    await db.execute({
+                      sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+                      args: [lk, lv]
+                    });
+                  }
+                  migratedAny = true;
+                }
+              }
+
+              if (localNames.has('kpis_data')) {
+                const colsRes = await legacyClient.execute("PRAGMA table_info(kpis_data)");
+                const colNames = new Set(colsRes.rows.map(r => String(r.name)));
+                const procExpr = colNames.has('Procedure') ? 'Procedure' : "''";
+                const targetNameExpr = colNames.has('Target_Name') ? 'Target_Name' : "''";
+                const targetJobExpr = colNames.has('Target_Job_ID') ? 'Target_Job_ID' : "''";
+
+                const dRows = await legacyClient.execute(`
+                  SELECT Date, Month, Year, Inspector, Department, Category,
+                         Session_Number, Indicator, ${procExpr} as Procedure, Question, Answer, Note, Timestamp,
+                         ${targetNameExpr} as Target_Name, ${targetJobExpr} as Target_Job_ID
+                  FROM kpis_data
+                  LIMIT 50000
+                `);
+                if (dRows.rows.length > 0) {
+                  if (await isOnlyDefaultSeedData()) {
+                    await db.execute("DELETE FROM assessment_data");
+                  }
+                  for (const r of dRows.rows) {
+                    await db.execute({
+                      sql: `INSERT INTO assessment_data (
+                        Date, Month, Year, Inspector, Department, Category,
+                        Session_Number, Indicator, Procedure, Question, Answer, Note, Timestamp,
+                        Target_Name, Target_Job_ID
+                      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                      args: [
+                        r.Date ?? '', r.Month ?? null, r.Year ?? null,
+                        r.Inspector ?? '', r.Department ?? '', r.Category ?? '',
+                        r.Session_Number ?? 1, r.Indicator ?? '', r.Procedure ?? '',
+                        r.Question ?? '', r.Answer ?? '', r.Note ?? '',
+                        r.Timestamp ?? '', r.Target_Name ?? '', r.Target_Job_ID ?? ''
+                      ]
+                    });
+                  }
+                  migratedAny = true;
+                }
+              }
+            } finally {
+              legacyClient.close();
+            }
+          }
+        }
+
+        await db.execute({
+          sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+          args: ['migrated_from_kpis', '1']
+        });
+
+        if (migratedAny) {
+          cachedSettings = null;
+          cachedProcMap = null;
+          invalidateKpiDataCaches();
+        }
+      }
+    } catch (migErr) {
+      console.warn("Legacy KPIs migration notice:", migErr);
+    }
+
     // 3. التحقق من وجود إعدادات افتراضية، وإن لم تكن موجودة يتم إضافتها
-    const settingsCheck = await db.execute("SELECT COUNT(*) as count FROM assessment_settings");
+    const settingsCheck = await db.execute(
+      "SELECT COUNT(*) as count FROM assessment_settings WHERE key != 'migrated_from_kpis'"
+    );
     const count = Number(settingsCheck.rows[0].count);
     if (count === 0) {
       console.log("Seeding default settings into Turso...");
@@ -123,13 +309,6 @@ async function ensureInitialized(retryCount = 0) {
           args: [k, v]
         });
       }
-    }
-
-    // Ensure Procedure column exists in assessment_data
-    try {
-      await db.execute("ALTER TABLE assessment_data ADD COLUMN Procedure TEXT");
-    } catch {
-      // Column already exists
     }
 
     // 3b. إنشاء فهارس سريعة (Indexes) لمنع الفحص الكامل للجداول (Full Table Scan)
@@ -307,6 +486,7 @@ async function getAppSettingsInternal(forceRefresh = false) {
   const settings: any = {};
   for (const r of rows.rows) {
     const key = r.key as string;
+    if (key === 'migrated_from_kpis') continue;
     const val = r.value as string;
     try {
       settings[key] = JSON.parse(val);
