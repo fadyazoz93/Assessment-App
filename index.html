@@ -404,10 +404,6 @@
           <span class="nav-icon"><i class="fas fa-file-medical-alt text-sm"></i></span>
           <span>التقارير</span>
         </button>
-        <button type="button" onclick="nav('individuals')" data-page="individuals" class="nav-btn px-3.5 py-2.5 rounded-xl flex items-center gap-2 whitespace-nowrap">
-          <span class="nav-icon"><i class="fas fa-user-nurse text-sm"></i></span>
-          <span>التقييمات الفردية</span>
-        </button>
         <button type="button" onclick="nav('settings')" data-page="settings" class="nav-btn nav-settings hidden px-3.5 py-2.5 rounded-xl flex items-center gap-2 whitespace-nowrap">
           <span class="nav-icon"><i class="fas fa-sliders-h text-sm"></i></span>
           <span>الإعدادات</span>
@@ -466,7 +462,6 @@
       <button onclick="nav('home')" class="block w-full text-right px-4 py-3 text-sm font-semibold border-b border-[#E2E8F0] hover:bg-[#F8FAFC] hover:text-[#0D9488]">لوحة القيادة</button>
       <button onclick="nav('entry')" class="nav-entry hidden block w-full text-right px-4 py-3 text-sm font-semibold border-b border-[#E2E8F0] hover:bg-[#F8FAFC] hover:text-[#0D9488]">إدخال تقييم</button>
       <button onclick="nav('report')" class="block w-full text-right px-4 py-3 text-sm font-semibold border-b border-[#E2E8F0] hover:bg-[#F8FAFC] hover:text-[#0D9488]">التقارير</button>
-      <button onclick="nav('individuals')" class="block w-full text-right px-4 py-3 text-sm font-semibold border-b border-[#E2E8F0] hover:bg-[#F8FAFC] hover:text-[#0D9488]">التقييمات الفردية</button>
       <button onclick="nav('settings')" class="nav-settings hidden block w-full text-right px-4 py-3 text-sm font-semibold border-b border-[#E2E8F0] hover:bg-[#F8FAFC] hover:text-[#0D9488]">الإعدادات</button>
       <button onclick="logout()" class="block w-full text-right px-4 py-3 text-sm font-semibold text-[#EF4444] hover:bg-[#FEE2E2]/40"><i class="fas fa-sign-out-alt ml-2"></i>تسجيل خروج</button>
     </div>
@@ -1587,83 +1582,6 @@
        </div>
     </section>
 
-    <!-- 5. INDIVIDUAL ASSESSMENTS -->
-    <section id="individuals" class="page hidden max-w-7xl mx-auto">
-       <div class="bento-card p-5 md:p-6 print:border-none print:shadow-none print:p-0 print:rounded-none">
-          <div class="flex justify-between items-center mb-5 pb-3 border-b border-[#E2E8F0] no-print">
-             <div class="flex items-center gap-3">
-                <span class="w-10 h-10 rounded-2xl bg-[#0284C7]/10 text-[#0284C7] flex items-center justify-center text-base">
-                   <i class="fas fa-user-nurse"></i>
-                </span>
-                <div>
-                   <h2 class="text-lg md:text-xl font-bold text-slate-900">التقييمات الفردية</h2>
-                   <p class="text-xs text-slate-500">متابعة كفاءة الممارسين الصحيين والتوصيات التدريبية</p>
-                </div>
-             </div>
-             <button onclick="window.print()" class="bg-slate-900 text-white px-4 py-2 rounded-xl hover:bg-black no-print text-xs font-semibold flex items-center gap-1.5 transition"><i class="fas fa-print"></i> طباعة</button>
-          </div>
-          
-          <!-- Filters -->
-          <div class="grid grid-cols-1 md:grid-cols-4 gap-3 md:gap-4 mb-5 no-print">
-             <div>
-                <label class="label">الشهر</label>
-                <input type="month" id="indiv-month" class="input tabular-nums" onchange="filterIndividuals()">
-             </div>
-             <div>
-                <label class="label">المؤشر</label>
-                <select id="indiv-indicator" class="input" onchange="filterIndividuals()">
-                  <option value="">جميع المؤشرات</option>
-                </select>
-             </div>
-             <div class="md:col-span-2">
-                <label class="label">بحث بالاسم / الوظيفة</label>
-                <div class="relative">
-                   <input type="text" id="indiv-search" class="pill-search w-full py-2 pr-9 pl-4 text-sm text-slate-800 placeholder-slate-400" placeholder="اكتب الاسم أو الوظيفة للبحث..." onkeyup="filterIndividuals()">
-                   <i class="fas fa-search absolute right-3 top-2.5 text-slate-400 text-xs pointer-events-none"></i>
-                </div>
-             </div>
-          </div>
-          
-          <div class="overflow-x-auto rounded-xl border border-[#E2E8F0] print:border-none print:rounded-none">
-             <table class="w-full text-sm text-right border-collapse text-slate-700 relative">
-                <thead class="bg-[#F8FAFC] border-b border-[#E2E8F0] table-header-group">
-                   <!-- Print Header (Preserved for print) -->
-                   <tr class="hidden print-table-row">
-                      <td colspan="7" class="bg-white">
-                        <div class="border-b-2 border-gray-800 pb-5 mb-6 text-center print-header">
-                           <div class="flex items-center justify-between gap-4">
-                              <div class="w-28 md:w-32 flex justify-start items-center flex-shrink-0">
-                                 <img id="indiv-logo-right" alt="لوجو يمين" class="custom-header-logo hidden max-h-16 md:max-h-20 max-w-[130px] object-contain" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">
-                              </div>
-                              <div class="flex-1 text-center">
-                                 <h1 id="indiv-hospital-name" class="text-xl md:text-2xl font-bold text-gray-900">مستشفى المنيا الجامعي للعيون</h1>
-                                 <p class="text-gray-600 text-sm mt-0.5">التقييمات الدورية - تقييمات الأداء الفردية</p>
-                                 <p id="indiv-print-title" class="font-bold text-indigo-800 mt-1"></p>
-                              </div>
-                              <div class="w-28 md:w-32 flex justify-end items-center flex-shrink-0">
-                                 <img id="indiv-logo-left" alt="لوجو يسار" class="custom-header-logo hidden max-h-16 md:max-h-20 max-w-[130px] object-contain" onerror="if(window.handleLogoImgError) handleLogoImgError(this, '')">
-                              </div>
-                           </div>
-                        </div>
-                      </td>
-                   </tr>
-                   <tr class="text-xs font-bold text-slate-600">
-                      <th class="p-3 border border-[#E2E8F0]">التاريخ</th>
-                      <th class="p-3 border border-[#E2E8F0]">الاسم</th>
-                      <th class="p-3 border border-[#E2E8F0]">الوظيفة / الرقم</th>
-                      <th class="p-3 border border-[#E2E8F0]">المؤشر</th>
-                      <th class="p-3 border border-[#E2E8F0] text-center">التقييم</th>
-                      <th class="p-3 border border-[#E2E8F0]">الملاحظات (الأخطاء)</th>
-                      <th class="p-3 border border-[#E2E8F0] text-center">الكفاءة والتوصية</th>
-                   </tr>
-                </thead>
-                <tbody id="indiv-tbody">
-                </tbody>
-             </table>
-          </div>
-       </div>
-    </section>
-
   </main>
 
   <!-- Footer -->
@@ -1736,7 +1654,6 @@
        if (pageId === 'entry') initEntry();
        if (pageId === 'home') initDashboard();
        if (pageId === 'report') initReport();
-       if (pageId === 'individuals') loadIndividuals();
        if (pageId === 'settings') renderSettingsPage();
        if (Object.keys(config).length === 0) loadSettings();
     }
@@ -1850,7 +1767,6 @@
           if (config.hospital_name) {
              el('brand-name').innerText = config.hospital_name;
              if(el('rep-hospital-name')) el('rep-hospital-name').innerText = config.hospital_name;
-             if(el('indiv-hospital-name')) el('indiv-hospital-name').innerText = config.hospital_name;
           }
           applyHeaderLogos(config);
           fillDropdowns();
@@ -1869,7 +1785,6 @@
           if(config.hospital_name) {
              el('brand-name').innerText = config.hospital_name;
              if(el('rep-hospital-name')) el('rep-hospital-name').innerText = config.hospital_name;
-             if(el('indiv-hospital-name')) el('indiv-hospital-name').innerText = config.hospital_name;
           }
           applyHeaderLogos(config);
 
@@ -4242,101 +4157,6 @@
        });
     }
 
-    // --- Individuals Logic ---
-    let allIndividualsData = [];
-
-    function loadIndividuals() {
-       loading(true);
-       
-       const today = new Date();
-       const currentMonth = today.toISOString().slice(0, 7); // YYYY-MM
-       if(!el('indiv-month').value) el('indiv-month').value = currentMonth;
-
-       google.script.run.withSuccessHandler(data => {
-          allIndividualsData = data;
-          
-          const indSelect = el('indiv-indicator');
-          const curSelect = indSelect.value;
-          indSelect.innerHTML = '<option value="">جميع المؤشرات</option>' + 
-             (config.indicators||[]).map(i => `<option value="${i.indicator}">${i.indicator}</option>`).join('');
-          indSelect.value = curSelect;
-          
-          filterIndividuals();
-          loading(false);
-       }).fetchIndividualAssessments();
-    }
-
-    function filterIndividuals() {
-       const mVal = el('indiv-month').value;
-       const iVal = el('indiv-indicator').value;
-       const sVal = el('indiv-search').value.toLowerCase().trim();
-       
-       if(el('indiv-print-title')) {
-           el('indiv-print-title').innerText = `تقرير شهر: ${mVal || 'الكل'}${iVal ? ' - مؤشر: ' + iVal : ''}`;
-       }
-       
-       let filtered = allIndividualsData;
-       
-       if (mVal) {
-          const [y, m] = mVal.split('-');
-          filtered = filtered.filter(row => row.year == y && row.month == m);
-       }
-       if (iVal) {
-          filtered = filtered.filter(row => row.indicator === iVal);
-       }
-       if (sVal) {
-          filtered = filtered.filter(row => 
-             (row.name && row.name.toLowerCase().includes(sVal)) || 
-             (row.jobId && row.jobId.toLowerCase().includes(sVal))
-          );
-       }
-       
-       const tbody = el('indiv-tbody');
-       tbody.innerHTML = '';
-       if(filtered.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="7" class="text-center p-6 text-gray-500">لا توجد بيانات مطابقة</td></tr>';
-          return;
-       }
-       
-       filtered.forEach(row => {
-          const dt = new Date(row.date);
-          const dateStr = dt.toLocaleDateString('ar-EG');
-          
-          let scoreClass = 'text-[#10B981] font-bold tabular-nums';
-          let compStatus = 'كفء';
-          let compRec = '---';
-          let badgeClass = 'bg-[#DCFCE7] text-[#10B981]';
-
-          if (row.score < 50) {
-              scoreClass = 'text-[#EF4444] font-bold tabular-nums';
-              compStatus = 'غير كفء';
-              compRec = 'بحاجة للتدريب';
-              badgeClass = 'bg-[#FEE2E2] text-[#EF4444]';
-          } else if (row.score <= 75) {
-              scoreClass = 'text-[#F59E0B] font-bold tabular-nums';
-              compStatus = 'مقبول';
-              compRec = 'مراجعة التدريب واعادة التقييم';
-              badgeClass = 'bg-[#FEF3C7] text-[#F59E0B]';
-          }
-          
-          const tr = document.createElement('tr');
-          tr.className = 'border-b border-[#E2E8F0] hover:bg-[#F8FAFC] transition';
-          tr.innerHTML = `
-             <td class="p-3 border border-[#E2E8F0] whitespace-nowrap tabular-nums">${dateStr}</td>
-             <td class="p-3 border border-[#E2E8F0] font-bold text-slate-900">${row.name}</td>
-             <td class="p-3 border border-[#E2E8F0] text-slate-600 tabular-nums">${row.jobId}</td>
-             <td class="p-3 border border-[#E2E8F0] text-slate-800">${row.indicator}</td>
-             <td class="p-3 border border-[#E2E8F0] text-center ${scoreClass}">${row.score}%</td>
-             <td class="p-3 border border-[#E2E8F0] text-[#EF4444] text-[11px] leading-relaxed max-w-[250px] text-right">${row.notes || '---'}</td>
-             <td class="p-3 border border-[#E2E8F0] text-center text-xs">
-                <div class="inline-block px-3 py-0.5 rounded-full font-bold ${badgeClass} mb-1">${compStatus}</div>
-                <div class="text-slate-700 font-semibold mt-0.5">${compRec}</div>
-             </td>
-          `;
-          tbody.appendChild(tr);
-       });
-    }
-
     // --- Settings / Auth ---
     function doLogin() {
        const p = el('login-pass').value;
@@ -5424,33 +5244,6 @@
              appLeftWrap.classList.add('hidden');
           }
        }
-
-       // 3. Individuals Print Header (Right & Left)
-       const indivRight = el('indiv-logo-right');
-       if (indivRight) {
-          indivRight.removeAttribute('data-fallback-tried');
-          if (rightInfo.src) {
-             indivRight.setAttribute('data-fallback', rightInfo.fallback || '');
-             indivRight.src = rightInfo.src;
-             indivRight.classList.remove('hidden');
-          } else {
-             indivRight.removeAttribute('src');
-             indivRight.classList.add('hidden');
-          }
-       }
-
-       const indivLeft = el('indiv-logo-left');
-       if (indivLeft) {
-          indivLeft.removeAttribute('data-fallback-tried');
-          if (leftInfo.src) {
-             indivLeft.setAttribute('data-fallback', leftInfo.fallback || '');
-             indivLeft.src = leftInfo.src;
-             indivLeft.classList.remove('hidden');
-          } else {
-             indivLeft.removeAttribute('src');
-             indivLeft.classList.add('hidden');
-          }
-       }
     }
 
     function saveConfig() {
@@ -5498,7 +5291,6 @@
           if (newConf.hospital_name) {
              el('brand-name').innerText = newConf.hospital_name;
              if (el('rep-hospital-name')) el('rep-hospital-name').innerText = newConf.hospital_name;
-             if (el('indiv-hospital-name')) el('indiv-hospital-name').innerText = newConf.hospital_name;
           }
           applyHeaderLogos(newConf);
           fillDropdowns();
