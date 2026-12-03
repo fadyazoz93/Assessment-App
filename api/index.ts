@@ -915,7 +915,7 @@ export default async function handler(req: any, res: any) {
           nextSession: count + 1,
           currentCount: count,
           previousAverage: previousAverage,
-          previousScoresSum: Math.round(previousScoresSum),
+          previousScoresSum: Number(previousScoresSum.toFixed(4)),
           previousYesCount: totalPreviousYes,
           previousTotalCount: totalPreviousValid,
           previousCompliantSessions: compliantSessionCount,
@@ -1044,7 +1044,8 @@ export default async function handler(req: any, res: any) {
             SUM(sessionYes) as totalYes,
             SUM(sessionValid) as totalValid,
             SUM(CASE WHEN sessionValid > 0 THEN 1 ELSE 0 END) as validSessionsCount,
-            SUM(CASE WHEN sessionValid > 0 AND sessionNo = 0 THEN 1 ELSE 0 END) as compliantSessionsCount
+            SUM(CASE WHEN sessionValid > 0 AND sessionNo = 0 THEN 1 ELSE 0 END) as compliantSessionsCount,
+            SUM(CASE WHEN sessionValid > 0 THEN (sessionYes * 100.0 / sessionValid) ELSE 0 END) as sessionScoresSum
           FROM (
             SELECT
               Year, Month, Indicator, COALESCE(Session_Number, 1) as Session_Number,
@@ -1070,10 +1071,11 @@ export default async function handler(req: any, res: any) {
           const totalYes = Number(r.totalYes) || 0;
           const validSessionsCount = Number(r.validSessionsCount) || 0;
           const compliantSessionsCount = Number(r.compliantSessionsCount) || 0;
+          const sessionScoresSum = Number(r.sessionScoresSum) || 0;
           const isAllOrNone = isIndicatorAllOrNone(settings, indName);
           const score = isAllOrNone
             ? (validSessionsCount > 0 ? Math.round((compliantSessionsCount / validSessionsCount) * 100) : 0)
-            : (totalValid > 0 ? Math.round((totalYes / totalValid) * 100) : 0);
+            : (validSessionsCount > 0 ? Math.round(sessionScoresSum / validSessionsCount) : 0);
           return {
             month: `${y}-${("0" + m).slice(-2)}`,
             year: y,
@@ -1085,6 +1087,7 @@ export default async function handler(req: any, res: any) {
             sessionsCount: Number(r.sessionsCount) || 1,
             validSessionsCount: validSessionsCount,
             compliantSessionsCount: compliantSessionsCount,
+            sessionScoresSum: Number(sessionScoresSum.toFixed(4)),
             isAllOrNone: isAllOrNone,
             totalRecords: Number(r.totalRecords) || 0
           };
@@ -1814,121 +1817,94 @@ export default async function handler(req: any, res: any) {
         });
         const data = query.rows;
 
-        const catStats: Record<string, { total: number, yes: number }> = {}; 
-        const deptStats: Record<string, { total: number, yes: number }> = {};
-        const annualStats: Record<number, { total: number, yes: number }> = {}; 
+        const catStats: Record<string, { count: number, scoreSum: number }> = {}; 
+        const deptStats: Record<string, { count: number, scoreSum: number }> = {};
+        const annualStats: Record<number, { count: number, scoreSum: number }> = {}; 
 
         for (let i = 1; i <= 12; i++) {
-          annualStats[i] = { total: 0, yes: 0 };
+          annualStats[i] = { count: 0, scoreSum: 0 };
         }
 
-        let globalTotal = 0;
-        let globalYes = 0;
+        // تجميع على مستوى التقييم/الجلسة لكلا الوضعين:
+        // - مع All-or-None: نتيجة الجلسة = 100% إذا لم توجد أي "لا"، وإلا 0%
+        // - بدون All-or-None: نتيجة الجلسة = (نعم / البنود الصالحة) * 100، والنسبة العامة = متوسط نسب التقييمات
+        const annualSessions: Record<string, { month: number, valid: number, yes: number, no: number }> = {};
+        const deptSessions: Record<string, { dept: string, valid: number, yes: number, no: number }> = {};
+        const catSessions: Record<string, { cat: string, valid: number, yes: number, no: number }> = {};
 
-        if (isAllOrNone) {
-          // تجميع على مستوى الجلسة لقاعدة الكل أو لا شيء (All-or-None):
-          // الجلسة تُحسب مطابقة فقط إذا كانت جميع إجاباتها الصالحة "نعم" ولا توجد أي إجابة "لا"
-          const annualSessions: Record<string, { month: number, valid: number, no: number }> = {};
-          const deptSessions: Record<string, { dept: string, valid: number, no: number }> = {};
-          const catSessions: Record<string, { cat: string, valid: number, no: number }> = {};
+        for (const row of data) {
+          const rMonth = Number(row.Month);
+          const rSess = Number(row.Session_Number) || 1;
+          const rDept = row.Department ? String(row.Department).trim() : '';
+          const rCategory = row.Category ? String(row.Category).trim() : '';
+          const rAnswer = row.Answer ? String(row.Answer) : '';
 
-          for (const row of data) {
-            const rMonth = Number(row.Month);
-            const rSess = Number(row.Session_Number) || 1;
-            const rDept = row.Department ? String(row.Department).trim() : '';
-            const rCategory = row.Category ? String(row.Category).trim() : '';
-            const rAnswer = row.Answer ? String(row.Answer) : '';
+          if (rAnswer !== 'Yes' && rAnswer !== 'No') continue;
 
-            if (rAnswer === 'NA') continue;
+          const annKey = `${rMonth}___${rSess}`;
+          if (!annualSessions[annKey]) annualSessions[annKey] = { month: rMonth, valid: 0, yes: 0, no: 0 };
+          annualSessions[annKey].valid++;
+          if (rAnswer === 'Yes') annualSessions[annKey].yes++;
+          else annualSessions[annKey].no++;
 
-            const annKey = `${rMonth}___${rSess}`;
-            if (!annualSessions[annKey]) annualSessions[annKey] = { month: rMonth, valid: 0, no: 0 };
-            annualSessions[annKey].valid++;
-            if (rAnswer === 'No') annualSessions[annKey].no++;
-
-            if (rMonth === targetMonth) {
-              if (rDept) {
-                const dKey = `${rDept}___${rSess}`;
-                if (!deptSessions[dKey]) deptSessions[dKey] = { dept: rDept, valid: 0, no: 0 };
-                deptSessions[dKey].valid++;
-                if (rAnswer === 'No') deptSessions[dKey].no++;
-              }
-              if (rCategory) {
-                const cKey = `${rCategory}___${rSess}`;
-                if (!catSessions[cKey]) catSessions[cKey] = { cat: rCategory, valid: 0, no: 0 };
-                catSessions[cKey].valid++;
-                if (rAnswer === 'No') catSessions[cKey].no++;
-              }
+          if (rMonth === targetMonth) {
+            if (rDept) {
+              const dKey = `${rDept}___${rSess}`;
+              if (!deptSessions[dKey]) deptSessions[dKey] = { dept: rDept, valid: 0, yes: 0, no: 0 };
+              deptSessions[dKey].valid++;
+              if (rAnswer === 'Yes') deptSessions[dKey].yes++;
+              else deptSessions[dKey].no++;
             }
-          }
-
-          for (const s of Object.values(annualSessions)) {
-            if (s.valid === 0) continue;
-            if (!annualStats[s.month]) annualStats[s.month] = { total: 0, yes: 0 };
-            annualStats[s.month].total++;
-            if (s.no === 0) annualStats[s.month].yes++;
-
-            if (s.month === targetMonth) {
-              globalTotal++;
-              if (s.no === 0) globalYes++;
-            }
-          }
-
-          for (const s of Object.values(deptSessions)) {
-            if (s.valid === 0) continue;
-            if (!deptStats[s.dept]) deptStats[s.dept] = { total: 0, yes: 0 };
-            deptStats[s.dept].total++;
-            if (s.no === 0) deptStats[s.dept].yes++;
-          }
-
-          for (const s of Object.values(catSessions)) {
-            if (s.valid === 0) continue;
-            if (!catStats[s.cat]) catStats[s.cat] = { total: 0, yes: 0 };
-            catStats[s.cat].total++;
-            if (s.no === 0) catStats[s.cat].yes++;
-          }
-        } else {
-          for (const row of data) {
-            const rMonth = Number(row.Month);
-            const rDept = row.Department ? String(row.Department) : '';
-            const rCategory = row.Category ? String(row.Category) : '';
-            const rAnswer = row.Answer ? String(row.Answer) : '';
-            
-            if (rAnswer === 'NA') continue;
-
-            // Annual
-            if (!annualStats[rMonth]) annualStats[rMonth] = { total: 0, yes: 0 };
-            annualStats[rMonth].total++;
-            if (rAnswer === 'Yes') annualStats[rMonth].yes++;
-
-            // Monthly breakdown
-            if (rMonth === targetMonth) {
-              // Category Stats (only if category specified)
-              if (rCategory && rCategory.trim()) {
-                if (!catStats[rCategory]) catStats[rCategory] = { total: 0, yes: 0 };
-                catStats[rCategory].total++;
-                if (rAnswer === 'Yes') catStats[rCategory].yes++;
-              }
-
-              // Department Stats (only if department specified)
-              if (rDept && rDept.trim()) {
-                if (!deptStats[rDept]) deptStats[rDept] = { total: 0, yes: 0 };
-                deptStats[rDept].total++;
-                if (rAnswer === 'Yes') deptStats[rDept].yes++;
-              }
-              
-              // Global Card Stats
-              globalTotal++;
-              if (rAnswer === 'Yes') globalYes++;
+            if (rCategory) {
+              const cKey = `${rCategory}___${rSess}`;
+              if (!catSessions[cKey]) catSessions[cKey] = { cat: rCategory, valid: 0, yes: 0, no: 0 };
+              catSessions[cKey].valid++;
+              if (rAnswer === 'Yes') catSessions[cKey].yes++;
+              else catSessions[cKey].no++;
             }
           }
         }
 
-        const getChartData = (statsObj: Record<string, { total: number, yes: number }>) => {
+        const calcSessionScore = (s: { valid: number, yes: number, no: number }) =>
+          isAllOrNone ? (s.no === 0 ? 100 : 0) : (s.yes / s.valid) * 100;
+
+        let globalSessions = 0;
+        let globalScoreSum = 0;
+        let globalCompliantSessions = 0;
+
+        for (const s of Object.values(annualSessions)) {
+          if (s.valid === 0) continue;
+          const sScore = calcSessionScore(s);
+          if (!annualStats[s.month]) annualStats[s.month] = { count: 0, scoreSum: 0 };
+          annualStats[s.month].count++;
+          annualStats[s.month].scoreSum += sScore;
+
+          if (s.month === targetMonth) {
+            globalSessions++;
+            globalScoreSum += sScore;
+            if (s.no === 0) globalCompliantSessions++;
+          }
+        }
+
+        for (const s of Object.values(deptSessions)) {
+          if (s.valid === 0) continue;
+          if (!deptStats[s.dept]) deptStats[s.dept] = { count: 0, scoreSum: 0 };
+          deptStats[s.dept].count++;
+          deptStats[s.dept].scoreSum += calcSessionScore(s);
+        }
+
+        for (const s of Object.values(catSessions)) {
+          if (s.valid === 0) continue;
+          if (!catStats[s.cat]) catStats[s.cat] = { count: 0, scoreSum: 0 };
+          catStats[s.cat].count++;
+          catStats[s.cat].scoreSum += calcSessionScore(s);
+        }
+
+        const getChartData = (statsObj: Record<string, { count: number, scoreSum: number }>) => {
           const labels = Object.keys(statsObj);
           const data = labels.map(key => {
             const s = statsObj[key];
-            return s.total ? Math.round((s.yes / s.total) * 100) : 0;
+            return s.count ? Math.round(s.scoreSum / s.count) : 0;
           });
           return { labels, data };
         };
@@ -1937,18 +1913,18 @@ export default async function handler(req: any, res: any) {
         const annualData: number[] = [];
         for (let i = 1; i <= 12; i++) {
            const s = annualStats[i];
-           annualData.push(s.total ? Math.round((s.yes / s.total) * 100) : 0);
+           annualData.push(s.count ? Math.round(s.scoreSum / s.count) : 0);
         }
 
         result = {
           monthlyCat: getChartData(catStats),
           monthlyDept: getChartData(deptStats),
           annual: { labels: annualLabels, data: annualData },
-          totalInspections: globalTotal,
-          compliantSessions: isAllOrNone ? globalYes : undefined,
-          totalSessions: isAllOrNone ? globalTotal : undefined,
+          totalInspections: globalSessions,
+          compliantSessions: isAllOrNone ? globalCompliantSessions : undefined,
+          totalSessions: globalSessions,
           isAllOrNone: isAllOrNone,
-          overallCompliance: globalTotal ? Math.round((globalYes / globalTotal) * 100) : 0
+          overallCompliance: globalSessions ? Math.round(globalScoreSum / globalSessions) : 0
         };
 
         dashboardCache.set(cacheKey, { data: result, timestamp: now });

@@ -1824,20 +1824,24 @@
           const ans = String(r.answer || '').trim();
           if (ans !== 'Yes' && ans !== 'No') return;
           const sKey = String(Number(r.sessionNumber) || 1);
-          if (!sessMap[sKey]) sessMap[sKey] = { valid: 0, no: 0 };
+          if (!sessMap[sKey]) sessMap[sKey] = { valid: 0, yes: 0, no: 0 };
           sessMap[sKey].valid++;
-          if (ans === 'No') sessMap[sKey].no++;
+          if (ans === 'Yes') sessMap[sKey].yes++;
+          else if (ans === 'No') sessMap[sKey].no++;
        });
        let totalValidSessions = 0;
        let compliantSessions = 0;
+       let sessionScoresSum = 0;
        Object.values(sessMap).forEach(s => {
           if (s.valid > 0) {
              totalValidSessions++;
              if (s.no === 0) compliantSessions++;
+             sessionScoresSum += (s.yes / s.valid) * 100;
           }
        });
        const pct = totalValidSessions > 0 ? Math.round((compliantSessions / totalValidSessions) * 100) : 0;
-       return { totalValidSessions, compliantSessions, pct };
+       const avgSessionPct = totalValidSessions > 0 ? Math.round(sessionScoresSum / totalValidSessions) : 0;
+       return { totalValidSessions, compliantSessions, pct, avgSessionPct, sessionScoresSum };
     }
 
     function toggleIndicatorAllOrNone(indName) {
@@ -2352,10 +2356,11 @@
 
        const prevCount = currentSession ? (currentSession.currentCount || 0) : 0;
        const prevAvg = (currentSession && currentSession.previousAverage !== null && currentSession.previousAverage !== undefined) ? currentSession.previousAverage : null;
-       const prevYes = currentSession ? (currentSession.previousYesCount || 0) : 0;
-       const prevValid = currentSession ? (currentSession.previousTotalCount || 0) : 0;
        const prevCompliantSessions = currentSession ? (currentSession.previousCompliantSessions || 0) : 0;
        const prevValidSessions = currentSession ? (currentSession.previousValidSessions || 0) : 0;
+       const prevScoresSum = (currentSession && currentSession.previousScoresSum !== null && currentSession.previousScoresSum !== undefined)
+          ? Number(currentSession.previousScoresSum)
+          : (prevAvg !== null ? prevAvg * prevValidSessions : 0);
 
        if (prevAvg !== null && prevCount > 0) {
           if (prevAvgEl) prevAvgEl.innerText = prevAvg + '%';
@@ -2384,10 +2389,10 @@
               const prevCompliance = Math.round((prevCompliantSessions / prevValidSessions) * 100);
               if (overallAvgEl) overallAvgEl.innerText = prevCompliance + "%";
               if (overallSubEl) overallSubEl.innerText = `التقييمات السابقة (${prevCompliantSessions} من ${prevValidSessions} مطابقة بالكامل)`;
-           } else if (!isAon && prevValid > 0) {
-              const prevCompliance = Math.round((prevYes / prevValid) * 100);
+           } else if (!isAon && prevValidSessions > 0) {
+              const prevCompliance = Math.round(prevScoresSum / prevValidSessions);
               if (overallAvgEl) overallAvgEl.innerText = prevCompliance + "%";
-              if (overallSubEl) overallSubEl.innerText = "نسبة الالتزام للجلسات السابقة";
+              if (overallSubEl) overallSubEl.innerText = `متوسط التقييمات السابقة (${prevValidSessions} تقييمات)`;
            } else if (prevAvg !== null && prevCount > 0) {
               if (overallAvgEl) overallAvgEl.innerText = prevAvg + '%';
               if (overallSubEl) overallSubEl.innerText = 'نسبة الالتزام للجلسات السابقة';
@@ -2399,7 +2404,8 @@
        }
        
        const isSessionCompliant = noCount === 0;
-       const score = isAon ? (isSessionCompliant ? 100 : 0) : Math.round((yesCount / validTotal) * 100);
+       const exactSessionScore = (yesCount / validTotal) * 100;
+       const score = isAon ? (isSessionCompliant ? 100 : 0) : Math.round(exactSessionScore);
        if (liveScoreEl) liveScoreEl.innerText = score + '%';
        if (breakdownEl) {
           if (isAon) {
@@ -2444,14 +2450,12 @@
              overallSubEl.innerText = `قاعدة All-or-None (${totalCompliantSess} من ${totalValidSess} تقييم مطابق)`;
           }
        } else {
-          const totalOverallYes = prevYes + yesCount;
-          const totalOverallValid = prevValid + validTotal;
-          const overallCompliance = totalOverallValid > 0 ? Math.round((totalOverallYes / totalOverallValid) * 100) : score;
-          const totalSessions = prevCount + 1;
+          const totalValidSess = prevValidSessions + 1;
+          const overallCompliance = Math.round((prevScoresSum + exactSessionScore) / totalValidSess);
 
           if (overallAvgEl) overallAvgEl.innerText = overallCompliance + '%';
           if (overallSubEl) {
-              overallSubEl.innerText = prevCount > 0 ? `نسبة الالتزام التراكمية (${totalSessions} جلسات)` : 'نسبة الالتزام للجلسة الحالية';
+              overallSubEl.innerText = prevValidSessions > 0 ? `متوسط نسب الالتزام (${totalValidSess} تقييمات)` : 'نسبة الالتزام للتقييم الحالي';
           }
        }
     }
@@ -2514,20 +2518,25 @@
              const ansValid = data.answers.filter(a => a.answer === 'Yes' || a.answer === 'No');
              const ansYes = ansValid.filter(a => a.answer === 'Yes').length;
              const ansNo = ansValid.filter(a => a.answer === 'No').length;
+             const prevValidSess = item.validSessionsCount || 0;
+             const prevScoreSum = (item.sessionScoresSum !== undefined && item.sessionScoresSum !== null)
+                ? Number(item.sessionScoresSum)
+                : (item.score || 0) * prevValidSess;
              item.sessionsCount = (item.sessionsCount || 0) + 1;
              item.totalRecords = (item.totalRecords || 0) + data.answers.length;
              item.totalYes = (item.totalYes || 0) + ansYes;
              item.totalValid = (item.totalValid || 0) + ansValid.length;
              if (ansValid.length > 0) {
-                item.validSessionsCount = (item.validSessionsCount || 0) + 1;
+                item.validSessionsCount = prevValidSess + 1;
                 if (ansNo === 0) item.compliantSessionsCount = (item.compliantSessionsCount || 0) + 1;
+                item.sessionScoresSum = prevScoreSum + (ansYes / ansValid.length) * 100;
              }
              const isAon = Boolean(item.isAllOrNone || isAllOrNoneIndicator(savedInd));
              item.isAllOrNone = isAon;
              if (isAon) {
                 item.score = item.validSessionsCount > 0 ? Math.round((item.compliantSessionsCount / item.validSessionsCount) * 100) : 0;
              } else {
-                item.score = item.totalValid > 0 ? Math.round((item.totalYes / item.totalValid) * 100) : 0;
+                item.score = item.validSessionsCount > 0 ? Math.round((item.sessionScoresSum || 0) / item.validSessionsCount) : 0;
              }
           }
 
@@ -2628,7 +2637,7 @@
           const isAon = Boolean(r.isAllOrNone || isAllOrNoneIndicator(r.indicator));
           const scoreSubText = isAon
              ? `${r.compliantSessionsCount ?? 0} من ${r.validSessionsCount ?? r.sessionsCount ?? 0} تقييم مطابق`
-             : `${r.totalYes || 0} من ${r.totalValid || 0}`;
+             : `متوسط ${r.validSessionsCount ?? r.sessionsCount ?? 1} تقييمات`;
 
           tr.innerHTML = `
              <td class="p-3 border-l border-[#E2E8F0] text-center">
@@ -2903,12 +2912,13 @@
           if (ans === 'Yes') {
              groupMap[key].totalYes++;
              groupMap[key].totalValid++;
-             if (!groupMap[key].sessionMap[sNumKey]) groupMap[key].sessionMap[sNumKey] = { valid: 0, no: 0 };
+             if (!groupMap[key].sessionMap[sNumKey]) groupMap[key].sessionMap[sNumKey] = { valid: 0, yes: 0, no: 0 };
              groupMap[key].sessionMap[sNumKey].valid++;
+             groupMap[key].sessionMap[sNumKey].yes++;
           } else if (ans === 'No') {
              groupMap[key].totalNo++;
              groupMap[key].totalValid++;
-             if (!groupMap[key].sessionMap[sNumKey]) groupMap[key].sessionMap[sNumKey] = { valid: 0, no: 0 };
+             if (!groupMap[key].sessionMap[sNumKey]) groupMap[key].sessionMap[sNumKey] = { valid: 0, yes: 0, no: 0 };
              groupMap[key].sessionMap[sNumKey].valid++;
              groupMap[key].sessionMap[sNumKey].no++;
           } else {
@@ -2918,25 +2928,21 @@
 
        const calcGroupScore = (g) => {
           const isAon = isAllOrNoneIndicator(g.indicator);
-          if (!isAon) {
-             return {
-                isAon: false,
-                score: g.totalValid > 0 ? Math.round((g.totalYes / g.totalValid) * 100) : 0,
-                compliantSessions: 0,
-                validSessions: 0
-             };
-          }
           let validSessions = 0;
           let compliantSessions = 0;
+          let sessionScoresSum = 0;
           Object.values(g.sessionMap).forEach(s => {
              if (s.valid > 0) {
                 validSessions++;
                 if (s.no === 0) compliantSessions++;
+                sessionScoresSum += (s.yes / s.valid) * 100;
              }
           });
           return {
-             isAon: true,
-             score: validSessions > 0 ? Math.round((compliantSessions / validSessions) * 100) : 0,
+             isAon,
+             score: isAon
+                ? (validSessions > 0 ? Math.round((compliantSessions / validSessions) * 100) : 0)
+                : (validSessions > 0 ? Math.round(sessionScoresSum / validSessions) : 0),
              compliantSessions,
              validSessions
           };
@@ -2954,7 +2960,7 @@
              'م': idx + 1,
              'الشهر': g.month,
              'المؤشر': g.indicator,
-             'طريقة الحساب': calc.isAon ? 'الكل أو لا شيء (All-or-None)' : 'قياسي (نسبة البنود)',
+             'طريقة الحساب': calc.isAon ? 'الكل أو لا شيء (All-or-None)' : 'قياسي (متوسط نسب التقييمات)',
              'نسبة الامتثال': `${score}%`,
              'التقييمات المطابقة بالكامل': calc.isAon ? `${calc.compliantSessions} من ${calc.validSessions}` : '-',
              'مطابق (نعم)': g.totalYes,
@@ -3209,8 +3215,8 @@
              const yesCount = validRows.filter(r => r.answer === 'Yes').length;
              const totalValid = validRows.length;
              const isAon = isAllOrNoneIndicator(indicator);
-             const aonStats = isAon ? computeAllOrNoneSessionStats(rows) : null;
-             const score = isAon ? aonStats.pct : (totalValid > 0 ? Math.round((yesCount / totalValid) * 100) : 0);
+             const sessStats = computeAllOrNoneSessionStats(rows);
+             const score = isAon ? sessStats.pct : sessStats.avgSessionPct;
 
              // Procedures stats
              const procStats = {};
@@ -3251,9 +3257,9 @@
                 {
                    'الشهر': month,
                    'المؤشر': indicator,
-                   'طريقة الحساب': isAon ? 'الكل أو لا شيء (All-or-None)' : 'قياسي (نسبة البنود)',
+                   'طريقة الحساب': isAon ? 'الكل أو لا شيء (All-or-None)' : 'قياسي (متوسط نسب التقييمات)',
                    'نسبة الامتثال العامة': `${score}%`,
-                   'التقييمات المطابقة بالكامل': isAon ? `${aonStats.compliantSessions} من ${aonStats.totalValidSessions}` : '-',
+                   'التقييمات المطابقة بالكامل': isAon ? `${sessStats.compliantSessions} من ${sessStats.totalValidSessions}` : '-',
                    'المطابقات (نعم)': yesCount,
                    'إجمالي التقييمات الصالحة': totalValid,
                    'إجمالي بنود التقييم': rows.length,
@@ -3501,8 +3507,8 @@
           }
        });
 
-       const aon = isAon ? computeAllOrNoneSessionStats(currentEditRecords) : null;
-       const pct = isAon ? aon.pct : (valid > 0 ? Math.round((yes / valid) * 100) : 0);
+       const sessStats = computeAllOrNoneSessionStats(currentEditRecords);
+       const pct = isAon ? sessStats.pct : sessStats.avgSessionPct;
        const scoreEl = el('edit-modal-live-score');
        const countsEl = el('edit-modal-counts');
 
@@ -3513,8 +3519,8 @@
 
        if (countsEl) {
           countsEl.innerText = isAon
-             ? `(${aon.compliantSessions} من ${aon.totalValidSessions} تقييم مطابق — All-or-None)`
-             : `(${yes} مطابقة من ${valid} صالحة)`;
+             ? `(${sessStats.compliantSessions} من ${sessStats.totalValidSessions} تقييم مطابق — All-or-None)`
+             : `(متوسط ${sessStats.totalValidSessions} تقييمات — ${yes} من ${valid} بند)`;
        }
     }
 
@@ -3549,16 +3555,17 @@
           const totalValid = validRecs.length;
           const totalYes = validRecs.filter(r => r.answer === 'Yes').length;
           const isAon = isAllOrNoneIndicator(currentEditingIndicator);
-          const aon = computeAllOrNoneSessionStats(editedSnapshot);
-          const newScore = isAon ? aon.pct : (totalValid > 0 ? Math.round((totalYes / totalValid) * 100) : 0);
+          const sessStats = computeAllOrNoneSessionStats(editedSnapshot);
+          const newScore = isAon ? sessStats.pct : sessStats.avgSessionPct;
           const targetItem = rawReportsList.find(it => it.month === currentEditingMonth && it.indicator === currentEditingIndicator);
           if (targetItem) {
              targetItem.score = newScore;
              targetItem.totalYes = totalYes;
              targetItem.totalValid = totalValid;
              targetItem.isAllOrNone = isAon;
-             targetItem.validSessionsCount = aon.totalValidSessions;
-             targetItem.compliantSessionsCount = aon.compliantSessions;
+             targetItem.validSessionsCount = sessStats.totalValidSessions;
+             targetItem.compliantSessionsCount = sessStats.compliantSessions;
+             targetItem.sessionScoresSum = sessStats.sessionScoresSum;
           }
           if (typeof clientReportsSummaryCache !== 'undefined') {
              clientReportsSummaryCache.delete(currentEditingMonth);
@@ -3741,8 +3748,8 @@
           }
        });
 
-       const aon = isAon ? computeAllOrNoneSessionStats(currentDuplicateRecords) : null;
-       const pct = isAon ? aon.pct : (valid > 0 ? Math.round((yes / valid) * 100) : 0);
+       const sessStats = computeAllOrNoneSessionStats(currentDuplicateRecords);
+       const pct = isAon ? sessStats.pct : sessStats.avgSessionPct;
        const scoreEl = el('dup-modal-live-score');
        const countsEl = el('dup-modal-counts');
 
@@ -3753,8 +3760,8 @@
 
        if (countsEl) {
           countsEl.innerText = isAon
-             ? `(${aon.compliantSessions} من ${aon.totalValidSessions} تقييم مطابق — All-or-None)`
-             : `(${yes} مطابقة من ${valid} صالحة)`;
+             ? `(${sessStats.compliantSessions} من ${sessStats.totalValidSessions} تقييم مطابق — All-or-None)`
+             : `(متوسط ${sessStats.totalValidSessions} تقييمات — ${yes} من ${valid} بند)`;
        }
     }
 
@@ -4101,13 +4108,11 @@
           const indName = group.indicator;
           const rows = group.rows;
 
-          // 1. Calculate Overall Score for Indicator (All-or-None when enabled; Per-Item breakdown remains independent below)
+          // 1. Calculate Overall Score for Indicator (All-or-None when enabled; Average of Session % when standard; Per-Item breakdown remains independent below)
           const validRows = rows.filter(r => r.answer !== 'NA');
-          const totalValid = validRows.length;
-          const totalYes = validRows.filter(r => r.answer === 'Yes').length;
           const isAllOrNone = isAllOrNoneIndicator(indName);
-          const aonStats = isAllOrNone ? computeAllOrNoneSessionStats(rows) : null;
-          const overallPct = isAllOrNone ? aonStats.pct : (totalValid ? Math.round((totalYes / totalValid) * 100) : 0);
+          const aonStats = computeAllOrNoneSessionStats(rows);
+          const overallPct = isAllOrNone ? aonStats.pct : aonStats.avgSessionPct;
           
           // Badge Color
           const badgeColor = overallPct >= 80 ? 'bg-green-100 text-green-800 border border-green-200' : (overallPct >= 50 ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-red-100 text-red-800 border border-red-200');
