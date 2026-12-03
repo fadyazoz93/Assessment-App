@@ -1003,9 +1003,10 @@
                   </span>
                   <div>
                      <p class="text-xs font-semibold text-slate-500">نسبة الالتزام العامة للمؤشر</p>
-                     <div class="flex items-baseline gap-2.5 mt-1">
+                     <div class="flex items-baseline flex-wrap gap-2 mt-1">
                         <h3 class="tabular-nums text-3xl md:text-4xl font-bold text-slate-900" id="stat-compliance">0%</h3>
                         <span id="dash-compliance-pill" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#F1F5F9] text-slate-600">بانتظار البيانات</span>
+                        <span id="dash-aon-badge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#0284C7]/10 text-[#0284C7] border border-[#0284C7]/20 tabular-nums"></span>
                      </div>
                   </div>
                </div>
@@ -1053,7 +1054,7 @@
             </div>
             <div class="grid grid-cols-3 gap-2.5 text-center">
                <div class="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-2.5">
-                  <div class="text-[11px] text-slate-500 font-medium">إجمالي التقييمات</div>
+                  <div id="stat-total-inspections-label" class="text-[11px] text-slate-500 font-medium">إجمالي التقييمات</div>
                   <div id="stat-total-inspections" class="tabular-nums text-lg font-bold text-[#0284C7] mt-0.5">0</div>
                </div>
                <div class="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-2.5">
@@ -1193,6 +1194,10 @@
                   <i class="fas fa-tasks text-[#0D9488]"></i> بنود التقييم
                </h3>
                <span class="text-[11px] text-slate-500">اختر الاستجابة لكل بند ليتم احتساب النسبة تلقائياً</span>
+            </div>
+            <div id="entry-aon-banner" class="hidden mb-3 bg-[#0284C7]/10 border border-[#0284C7]/25 text-[#0369A1] px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5">
+               <i class="fas fa-shield-alt text-[#0284C7] text-sm flex-shrink-0"></i>
+               <span>هذا المؤشر يطبق <strong>قاعدة الكل أو لا شيء (All-or-None)</strong>: اختيار «لا» لأي بند يحسب نتيجة التقييم 0%، وتُحسب نسبة الالتزام العامة بقسمة عدد التقييمات المطابقة بالكامل على إجمالي التقييمات، مع بقاء تقييم كل بند بشكل مستقل.</span>
             </div>
             <div id="q-list" class="space-y-3 mb-5"></div>
             
@@ -1779,7 +1784,10 @@
 
        loading(true);
        google.script.run.withSuccessHandler(data => {
-          config = data;
+          config = data || {};
+          if (!config.indicator_all_or_none || typeof config.indicator_all_or_none !== 'object') {
+             config.indicator_all_or_none = {};
+          }
           
           // Update Brand Name UI
           if(config.hospital_name) {
@@ -1799,6 +1807,69 @@
           alert('خطأ في الاتصال: ' + err);
           loading(false);
        }).getAppSettings();
+    }
+
+    // --- All-or-None (الكل أو لا شيء) Helpers ---
+    function isAllOrNoneIndicator(indName) {
+       const key = String(indName || '').trim();
+       if (!key || !config || !config.indicator_all_or_none || typeof config.indicator_all_or_none !== 'object') {
+          return false;
+       }
+       return Boolean(config.indicator_all_or_none[key]);
+    }
+
+    function computeAllOrNoneSessionStats(rows) {
+       const sessMap = {};
+       (rows || []).forEach(r => {
+          const ans = String(r.answer || '').trim();
+          if (ans !== 'Yes' && ans !== 'No') return;
+          const sKey = String(Number(r.sessionNumber) || 1);
+          if (!sessMap[sKey]) sessMap[sKey] = { valid: 0, no: 0 };
+          sessMap[sKey].valid++;
+          if (ans === 'No') sessMap[sKey].no++;
+       });
+       let totalValidSessions = 0;
+       let compliantSessions = 0;
+       Object.values(sessMap).forEach(s => {
+          if (s.valid > 0) {
+             totalValidSessions++;
+             if (s.no === 0) compliantSessions++;
+          }
+       });
+       const pct = totalValidSessions > 0 ? Math.round((compliantSessions / totalValidSessions) * 100) : 0;
+       return { totalValidSessions, compliantSessions, pct };
+    }
+
+    function toggleIndicatorAllOrNone(indName) {
+       if (currentUserRole !== 'admin') {
+          alert('عذراً، تعديل قاعدة الحساب يتطلب صلاحيات المشرف (Admin).');
+          return;
+       }
+       const key = String(indName || '').trim();
+       if (!key) return;
+       const nextVal = !isAllOrNoneIndicator(key);
+       loading(true);
+       google.script.run.withSuccessHandler(() => {
+          loading(false);
+          if (!config.indicator_all_or_none || typeof config.indicator_all_or_none !== 'object') {
+             config.indicator_all_or_none = {};
+          }
+          if (nextVal) {
+             config.indicator_all_or_none[key] = true;
+          } else {
+             delete config.indicator_all_or_none[key];
+          }
+          if (typeof clientReportsSummaryCache !== 'undefined') {
+             clientReportsSummaryCache.clear();
+          }
+          if (typeof clientSessionCache !== 'undefined') {
+             clientSessionCache.clear();
+          }
+          renderKpiList();
+       }).withFailureHandler(err => {
+          loading(false);
+          alert('خطأ أثناء تحديث قاعدة All-or-None: ' + err);
+       }).toggleIndicatorAllOrNone(key, nextVal);
     }
 
     function fillDropdowns() {
@@ -1941,6 +2012,23 @@
        }
        if (barEl) barEl.style.width = Math.max(0, Math.min(100, pct)) + '%';
        if (progLabelEl) progLabelEl.innerText = pct + '%';
+
+       const isAon = Boolean(data.isAllOrNone || isAllOrNoneIndicator(el('dash-indicator')?.value));
+       const aonBadgeEl = el('dash-aon-badge');
+       if (aonBadgeEl) {
+          if (isAon) {
+             const compSess = data.compliantSessions !== undefined ? data.compliantSessions : 0;
+             const totSess = data.totalSessions !== undefined ? data.totalSessions : (data.totalInspections !== undefined ? data.totalInspections : 0);
+             aonBadgeEl.innerText = `قاعدة All-or-None (${compSess}/${totSess} تقييم مطابق)`;
+             aonBadgeEl.classList.remove('hidden');
+          } else {
+             aonBadgeEl.classList.add('hidden');
+          }
+       }
+       const totalInspLabelEl = el('stat-total-inspections-label');
+       if (totalInspLabelEl) {
+          totalInspLabelEl.innerText = isAon ? 'إجمالي التقييمات (الجلسات)' : 'إجمالي التقييمات';
+       }
 
        if (el('stat-total-inspections')) el('stat-total-inspections').innerText = data.totalInspections !== undefined ? data.totalInspections : 0;
        if (el('stat-dept-count')) el('stat-dept-count').innerText = (data.monthlyDept && data.monthlyDept.labels) ? data.monthlyDept.labels.length : 0;
@@ -2170,6 +2258,12 @@
        // We ignore category and department for filtering questions as per request
        if(!indName) { hide('questions-area'); return; }
        
+       const aonBanner = el('entry-aon-banner');
+       if (aonBanner) {
+          if (isAllOrNoneIndicator(indName)) aonBanner.classList.remove('hidden');
+          else aonBanner.classList.add('hidden');
+       }
+
        // Filter questions by Indicator ONLY
        const qs = (config.indicators || []).filter(i => {
           return i.indicator === indName;
@@ -2232,14 +2326,18 @@
        const allInputs = document.querySelectorAll('#q-list input[type="radio"]:checked');
        const qDivs = document.querySelectorAll('#q-list > div');
        const totalQuestions = qDivs.length;
+       const indName = el('indicator') ? el('indicator').value : '';
+       const isAon = Boolean((currentSession && currentSession.isAllOrNone) || isAllOrNoneIndicator(indName));
        
        let yesCount = 0;
+       let noCount = 0;
        let validTotal = 0;
        
        allInputs.forEach(inp => {
           if (inp.value !== 'NA') {
              validTotal++;
              if (inp.value === 'Yes') yesCount++;
+             else if (inp.value === 'No') noCount++;
           }
        });
 
@@ -2254,9 +2352,10 @@
 
        const prevCount = currentSession ? (currentSession.currentCount || 0) : 0;
        const prevAvg = (currentSession && currentSession.previousAverage !== null && currentSession.previousAverage !== undefined) ? currentSession.previousAverage : null;
-       const prevSum = currentSession ? (currentSession.previousScoresSum || (prevAvg !== null ? prevAvg * prevCount : 0)) : 0;
        const prevYes = currentSession ? (currentSession.previousYesCount || 0) : 0;
        const prevValid = currentSession ? (currentSession.previousTotalCount || 0) : 0;
+       const prevCompliantSessions = currentSession ? (currentSession.previousCompliantSessions || 0) : 0;
+       const prevValidSessions = currentSession ? (currentSession.previousValidSessions || 0) : 0;
 
        if (prevAvg !== null && prevCount > 0) {
           if (prevAvgEl) prevAvgEl.innerText = prevAvg + '%';
@@ -2281,7 +2380,11 @@
            }
            if (breakdownEl) breakdownEl.innerText = `0 من ${totalQuestions} بنود مطابقة`;
 
-           if (prevValid > 0) {
+           if (isAon && prevValidSessions > 0) {
+              const prevCompliance = Math.round((prevCompliantSessions / prevValidSessions) * 100);
+              if (overallAvgEl) overallAvgEl.innerText = prevCompliance + "%";
+              if (overallSubEl) overallSubEl.innerText = `التقييمات السابقة (${prevCompliantSessions} من ${prevValidSessions} مطابقة بالكامل)`;
+           } else if (!isAon && prevValid > 0) {
               const prevCompliance = Math.round((prevYes / prevValid) * 100);
               if (overallAvgEl) overallAvgEl.innerText = prevCompliance + "%";
               if (overallSubEl) overallSubEl.innerText = "نسبة الالتزام للجلسات السابقة";
@@ -2295,16 +2398,25 @@
            return;
        }
        
-       const score = Math.round((yesCount / validTotal) * 100);
+       const isSessionCompliant = noCount === 0;
+       const score = isAon ? (isSessionCompliant ? 100 : 0) : Math.round((yesCount / validTotal) * 100);
        if (liveScoreEl) liveScoreEl.innerText = score + '%';
-       if (breakdownEl) breakdownEl.innerText = `${yesCount} من ${validTotal} بنود مطابقة`;
+       if (breakdownEl) {
+          if (isAon) {
+             breakdownEl.innerText = isSessionCompliant
+                ? `${yesCount} من ${validTotal} بنود مطابقة (التقييم مطابق بالكامل — All-or-None)`
+                : `${yesCount} من ${validTotal} بنود مطابقة (وُجد ${noCount} «لا» ← نتيجة التقييم 0%)`;
+          } else {
+             breakdownEl.innerText = `${yesCount} من ${validTotal} بنود مطابقة`;
+          }
+       }
        if (liveBarEl) liveBarEl.style.width = `${score}%`;
 
        if (score >= 80) {
            if (liveScoreEl) liveScoreEl.className = "tabular-nums text-3xl font-bold text-[#10B981]";
            if (liveBarEl) liveBarEl.style.backgroundColor = '#0D9488';
            if (badgeEl) {
-              badgeEl.innerText = "مطابق";
+              badgeEl.innerText = isAon ? "مطابق بالكامل" : "مطابق";
               badgeEl.className = "px-3 py-1 rounded-full text-xs font-semibold bg-[#DCFCE7] text-[#10B981]";
            }
        } else if (score >= 50) {
@@ -2323,14 +2435,24 @@
            }
        }
 
-       const totalOverallYes = prevYes + yesCount;
-       const totalOverallValid = prevValid + validTotal;
-       const overallCompliance = totalOverallValid > 0 ? Math.round((totalOverallYes / totalOverallValid) * 100) : score;
-       const totalSessions = prevCount + 1;
+       if (isAon) {
+          const totalCompliantSess = prevCompliantSessions + (isSessionCompliant ? 1 : 0);
+          const totalValidSess = prevValidSessions + 1;
+          const overallCompliance = Math.round((totalCompliantSess / totalValidSess) * 100);
+          if (overallAvgEl) overallAvgEl.innerText = overallCompliance + '%';
+          if (overallSubEl) {
+             overallSubEl.innerText = `قاعدة All-or-None (${totalCompliantSess} من ${totalValidSess} تقييم مطابق)`;
+          }
+       } else {
+          const totalOverallYes = prevYes + yesCount;
+          const totalOverallValid = prevValid + validTotal;
+          const overallCompliance = totalOverallValid > 0 ? Math.round((totalOverallYes / totalOverallValid) * 100) : score;
+          const totalSessions = prevCount + 1;
 
-       if (overallAvgEl) overallAvgEl.innerText = overallCompliance + '%';
-       if (overallSubEl) {
-           overallSubEl.innerText = prevCount > 0 ? `نسبة الالتزام التراكمية (${totalSessions} جلسات)` : 'نسبة الالتزام للجلسة الحالية';
+          if (overallAvgEl) overallAvgEl.innerText = overallCompliance + '%';
+          if (overallSubEl) {
+              overallSubEl.innerText = prevCount > 0 ? `نسبة الالتزام التراكمية (${totalSessions} جلسات)` : 'نسبة الالتزام للجلسة الحالية';
+          }
        }
     }
 
@@ -2389,8 +2511,24 @@
           }
           const item = rawReportsList.find(it => it.month === savedMonth && it.indicator === savedInd);
           if (item) {
+             const ansValid = data.answers.filter(a => a.answer === 'Yes' || a.answer === 'No');
+             const ansYes = ansValid.filter(a => a.answer === 'Yes').length;
+             const ansNo = ansValid.filter(a => a.answer === 'No').length;
              item.sessionsCount = (item.sessionsCount || 0) + 1;
              item.totalRecords = (item.totalRecords || 0) + data.answers.length;
+             item.totalYes = (item.totalYes || 0) + ansYes;
+             item.totalValid = (item.totalValid || 0) + ansValid.length;
+             if (ansValid.length > 0) {
+                item.validSessionsCount = (item.validSessionsCount || 0) + 1;
+                if (ansNo === 0) item.compliantSessionsCount = (item.compliantSessionsCount || 0) + 1;
+             }
+             const isAon = Boolean(item.isAllOrNone || isAllOrNoneIndicator(savedInd));
+             item.isAllOrNone = isAon;
+             if (isAon) {
+                item.score = item.validSessionsCount > 0 ? Math.round((item.compliantSessionsCount / item.validSessionsCount) * 100) : 0;
+             } else {
+                item.score = item.totalValid > 0 ? Math.round((item.totalYes / item.totalValid) * 100) : 0;
+             }
           }
 
           initEntry();
@@ -2485,8 +2623,12 @@
           if (pct >= 80) badgeColor = 'bg-[#DCFCE7] text-[#10B981]';
           else if (pct >= 50) badgeColor = 'bg-[#FEF3C7] text-[#F59E0B]';
 
-          const escInd = (r.indicator || '').replace(/'/g, "\\'");
-          const escMonth = (r.month || '').replace(/'/g, "\\'");
+          const escInd = (r.indicator || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+          const escMonth = (r.month || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+          const isAon = Boolean(r.isAllOrNone || isAllOrNoneIndicator(r.indicator));
+          const scoreSubText = isAon
+             ? `${r.compliantSessionsCount ?? 0} من ${r.validSessionsCount ?? r.sessionsCount ?? 0} تقييم مطابق`
+             : `${r.totalYes || 0} من ${r.totalValid || 0}`;
 
           tr.innerHTML = `
              <td class="p-3 border-l border-[#E2E8F0] text-center">
@@ -2494,18 +2636,19 @@
              </td>
              <td class="p-3 border-l border-[#E2E8F0] font-semibold text-slate-700 text-xs tabular-nums">${r.month}</td>
              <td class="p-3 border-l border-[#E2E8F0] font-bold text-slate-900">
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
                    <span class="w-7 h-7 rounded-lg bg-[#0D9488]/10 text-[#0D9488] flex items-center justify-center text-xs flex-shrink-0">
                       <i class="fas fa-chart-pie"></i>
                    </span>
                    <span>${r.indicator}</span>
+                   ${isAon ? '<span class="text-[10px] bg-[#0284C7]/10 text-[#0284C7] px-2 py-0.5 rounded-full font-bold whitespace-nowrap">All-or-None</span>' : ''}
                 </div>
              </td>
              <td class="p-3 border-l border-[#E2E8F0] text-center">
                 <span class="tabular-nums inline-flex items-center px-3 py-1 rounded-full text-xs font-bold ${badgeColor}">
                    ${pct}%
                 </span>
-                <span class="block text-[10px] text-slate-400 mt-1 tabular-nums">${r.totalYes || 0} من ${r.totalValid || 0}</span>
+                <span class="block text-[10px] text-slate-400 mt-1 tabular-nums">${scoreSubText}</span>
              </td>
              <td class="p-3 border-l border-[#E2E8F0] text-center text-xs text-slate-600">
                 <div class="flex flex-col items-center gap-1.5">
@@ -2744,10 +2887,12 @@
                 totalValid: 0,
                 totalRecords: 0,
                 sessions: new Set(),
+                sessionMap: {},
                 procedures: new Set()
              };
           }
           groupMap[key].totalRecords++;
+          const sNumKey = String(Number(r.sessionNumber) || 1);
           if (r.sessionNumber !== null && r.sessionNumber !== undefined) {
              groupMap[key].sessions.add(Number(r.sessionNumber));
           }
@@ -2758,17 +2903,49 @@
           if (ans === 'Yes') {
              groupMap[key].totalYes++;
              groupMap[key].totalValid++;
+             if (!groupMap[key].sessionMap[sNumKey]) groupMap[key].sessionMap[sNumKey] = { valid: 0, no: 0 };
+             groupMap[key].sessionMap[sNumKey].valid++;
           } else if (ans === 'No') {
              groupMap[key].totalNo++;
              groupMap[key].totalValid++;
+             if (!groupMap[key].sessionMap[sNumKey]) groupMap[key].sessionMap[sNumKey] = { valid: 0, no: 0 };
+             groupMap[key].sessionMap[sNumKey].valid++;
+             groupMap[key].sessionMap[sNumKey].no++;
           } else {
              groupMap[key].totalNA++;
           }
        });
 
+       const calcGroupScore = (g) => {
+          const isAon = isAllOrNoneIndicator(g.indicator);
+          if (!isAon) {
+             return {
+                isAon: false,
+                score: g.totalValid > 0 ? Math.round((g.totalYes / g.totalValid) * 100) : 0,
+                compliantSessions: 0,
+                validSessions: 0
+             };
+          }
+          let validSessions = 0;
+          let compliantSessions = 0;
+          Object.values(g.sessionMap).forEach(s => {
+             if (s.valid > 0) {
+                validSessions++;
+                if (s.no === 0) compliantSessions++;
+             }
+          });
+          return {
+             isAon: true,
+             score: validSessions > 0 ? Math.round((compliantSessions / validSessions) * 100) : 0,
+             compliantSessions,
+             validSessions
+          };
+       };
+
        // 1. Build Summary List
        const summaryRows = Object.values(groupMap).map((g, idx) => {
-          const score = g.totalValid > 0 ? Math.round((g.totalYes / g.totalValid) * 100) : 0;
+          const calc = calcGroupScore(g);
+          const score = calc.score;
           let evalText = 'يحتاج تحسين';
           if (score >= 80) evalText = 'ممتاز';
           else if (score >= 50) evalText = 'متوسط';
@@ -2777,7 +2954,9 @@
              'م': idx + 1,
              'الشهر': g.month,
              'المؤشر': g.indicator,
+             'طريقة الحساب': calc.isAon ? 'الكل أو لا شيء (All-or-None)' : 'قياسي (نسبة البنود)',
              'نسبة الامتثال': `${score}%`,
+             'التقييمات المطابقة بالكامل': calc.isAon ? `${calc.compliantSessions} من ${calc.validSessions}` : '-',
              'مطابق (نعم)': g.totalYes,
              'غير مطابق (لا)': g.totalNo,
              'غير منطبق (NA)': g.totalNA,
@@ -2805,7 +2984,7 @@
              const key = `${m}___${indName}`;
              const g = groupMap[key];
              if (g && g.totalValid > 0) {
-                const pct = Math.round((g.totalYes / g.totalValid) * 100);
+                const pct = calcGroupScore(g).score;
                 rowObj[indName] = `${pct}%`;
                 sumPct += pct;
                 countIndsWithScore++;
@@ -2894,8 +3073,8 @@
           const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
           wsSummary['!views'] = [{ rightToLeft: true }];
           wsSummary['!cols'] = [
-             { wch: 6 }, { wch: 12 }, { wch: 28 }, { wch: 16 }, { wch: 15 },
-             { wch: 15 }, { wch: 15 }, { wch: 22 }, { wch: 14 }, { wch: 14 },
+             { wch: 6 }, { wch: 12 }, { wch: 28 }, { wch: 26 }, { wch: 16 }, { wch: 24 },
+             { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 22 }, { wch: 14 }, { wch: 14 },
              { wch: 16 }, { wch: 30 }
           ];
           XLSX.utils.book_append_sheet(wb, wsSummary, 'ملخص الشهور والمؤشرات');
@@ -3029,7 +3208,9 @@
              const validRows = rows.filter(r => r.answer !== 'NA');
              const yesCount = validRows.filter(r => r.answer === 'Yes').length;
              const totalValid = validRows.length;
-             const score = totalValid > 0 ? Math.round((yesCount / totalValid) * 100) : 0;
+             const isAon = isAllOrNoneIndicator(indicator);
+             const aonStats = isAon ? computeAllOrNoneSessionStats(rows) : null;
+             const score = isAon ? aonStats.pct : (totalValid > 0 ? Math.round((yesCount / totalValid) * 100) : 0);
 
              // Procedures stats
              const procStats = {};
@@ -3070,7 +3251,9 @@
                 {
                    'الشهر': month,
                    'المؤشر': indicator,
+                   'طريقة الحساب': isAon ? 'الكل أو لا شيء (All-or-None)' : 'قياسي (نسبة البنود)',
                    'نسبة الامتثال العامة': `${score}%`,
+                   'التقييمات المطابقة بالكامل': isAon ? `${aonStats.compliantSessions} من ${aonStats.totalValidSessions}` : '-',
                    'المطابقات (نعم)': yesCount,
                    'إجمالي التقييمات الصالحة': totalValid,
                    'إجمالي بنود التقييم': rows.length,
@@ -3116,7 +3299,7 @@
                 // Sheet 1: Summary & Procedures
                 const wsSumm = XLSX.utils.json_to_sheet(summaryRows);
                 wsSumm['!views'] = [{ rightToLeft: true }];
-                wsSumm['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 20 }, { wch: 18 }, { wch: 22 }, { wch: 20 }, { wch: 32 }];
+                wsSumm['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 26 }, { wch: 20 }, { wch: 24 }, { wch: 18 }, { wch: 22 }, { wch: 20 }, { wch: 32 }];
                 XLSX.utils.book_append_sheet(wb, wsSumm, 'ملخص المؤشر');
 
                 // Sheet 2: Questions Evaluation Table (الإجراء | السؤال | النسبة)
@@ -3306,6 +3489,7 @@
     }
 
     function updateModalLiveScore() {
+       const isAon = isAllOrNoneIndicator(currentEditingIndicator);
        let valid = 0;
        let yes = 0;
        currentEditRecords.forEach(r => {
@@ -3317,7 +3501,8 @@
           }
        });
 
-       const pct = valid > 0 ? Math.round((yes / valid) * 100) : 0;
+       const aon = isAon ? computeAllOrNoneSessionStats(currentEditRecords) : null;
+       const pct = isAon ? aon.pct : (valid > 0 ? Math.round((yes / valid) * 100) : 0);
        const scoreEl = el('edit-modal-live-score');
        const countsEl = el('edit-modal-counts');
 
@@ -3327,7 +3512,9 @@
        }
 
        if (countsEl) {
-          countsEl.innerText = `(${yes} مطابقة من ${valid} صالحة)`;
+          countsEl.innerText = isAon
+             ? `(${aon.compliantSessions} من ${aon.totalValidSessions} تقييم مطابق — All-or-None)`
+             : `(${yes} مطابقة من ${valid} صالحة)`;
        }
     }
 
@@ -3354,18 +3541,24 @@
        google.script.run.withSuccessHandler(res => {
           loading(false);
           alert('تم حفظ تعديلات التقرير بنجاح');
+          const editedSnapshot = [...currentEditRecords];
           closeEditReportModal();
           
           // تحديث الذاكرة المحلية مباشرة (Local State Update): إعادة حساب النسبة والنتائج محلياً
-          const validRecs = currentEditRecords.filter(r => r.answer === 'Yes' || r.answer === 'No');
+          const validRecs = editedSnapshot.filter(r => r.answer === 'Yes' || r.answer === 'No');
           const totalValid = validRecs.length;
           const totalYes = validRecs.filter(r => r.answer === 'Yes').length;
-          const newScore = totalValid > 0 ? Math.round((totalYes / totalValid) * 100) : 0;
+          const isAon = isAllOrNoneIndicator(currentEditingIndicator);
+          const aon = computeAllOrNoneSessionStats(editedSnapshot);
+          const newScore = isAon ? aon.pct : (totalValid > 0 ? Math.round((totalYes / totalValid) * 100) : 0);
           const targetItem = rawReportsList.find(it => it.month === currentEditingMonth && it.indicator === currentEditingIndicator);
           if (targetItem) {
              targetItem.score = newScore;
              targetItem.totalYes = totalYes;
              targetItem.totalValid = totalValid;
+             targetItem.isAllOrNone = isAon;
+             targetItem.validSessionsCount = aon.totalValidSessions;
+             targetItem.compliantSessionsCount = aon.compliantSessions;
           }
           if (typeof clientReportsSummaryCache !== 'undefined') {
              clientReportsSummaryCache.delete(currentEditingMonth);
@@ -3535,6 +3728,8 @@
     }
 
     function updateDuplicateLiveScore() {
+       const targetInd = (el('dup-target-indicator')?.value || '').trim() || currentDuplicateSourceIndicator;
+       const isAon = isAllOrNoneIndicator(targetInd);
        let valid = 0;
        let yes = 0;
        currentDuplicateRecords.forEach(r => {
@@ -3546,7 +3741,8 @@
           }
        });
 
-       const pct = valid > 0 ? Math.round((yes / valid) * 100) : 0;
+       const aon = isAon ? computeAllOrNoneSessionStats(currentDuplicateRecords) : null;
+       const pct = isAon ? aon.pct : (valid > 0 ? Math.round((yes / valid) * 100) : 0);
        const scoreEl = el('dup-modal-live-score');
        const countsEl = el('dup-modal-counts');
 
@@ -3556,7 +3752,9 @@
        }
 
        if (countsEl) {
-          countsEl.innerText = `(${yes} مطابقة من ${valid} صالحة)`;
+          countsEl.innerText = isAon
+             ? `(${aon.compliantSessions} من ${aon.totalValidSessions} تقييم مطابق — All-or-None)`
+             : `(${yes} مطابقة من ${valid} صالحة)`;
        }
     }
 
@@ -3903,11 +4101,13 @@
           const indName = group.indicator;
           const rows = group.rows;
 
-          // 1. Calculate Overall Score for Indicator
+          // 1. Calculate Overall Score for Indicator (All-or-None when enabled; Per-Item breakdown remains independent below)
           const validRows = rows.filter(r => r.answer !== 'NA');
           const totalValid = validRows.length;
           const totalYes = validRows.filter(r => r.answer === 'Yes').length;
-          const overallPct = totalValid ? Math.round((totalYes / totalValid) * 100) : 0;
+          const isAllOrNone = isAllOrNoneIndicator(indName);
+          const aonStats = isAllOrNone ? computeAllOrNoneSessionStats(rows) : null;
+          const overallPct = isAllOrNone ? aonStats.pct : (totalValid ? Math.round((totalYes / totalValid) * 100) : 0);
           
           // Badge Color
           const badgeColor = overallPct >= 80 ? 'bg-green-100 text-green-800 border border-green-200' : (overallPct >= 50 ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-red-100 text-red-800 border border-red-200');
@@ -4083,10 +4283,10 @@
                          <span class="text-gray-500 font-normal">الشهر:</span>
                          <strong class="text-indigo-900">${group.month || 'كافة الفترات'}</strong>
                       </span>
-                      <span class="report-overall-pct-badge flex items-center gap-1.5 ${showOverallPctInPrint ? '' : 'hidden'}" style="${showOverallPctInPrint ? '' : 'display: none;'}">
+                      <span class="report-overall-pct-badge flex items-center gap-1.5 flex-wrap ${showOverallPctInPrint ? '' : 'hidden'}" style="${showOverallPctInPrint ? '' : 'display: none;'}">
                          <span class="text-gray-500 font-normal">نسبة الالتزام العامة:</span>
                          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black ${badgeColor}">
-                            ${overallPct}% (${overallPct >= 80 ? 'ممتاز' : (overallPct >= 50 ? 'متوسط' : 'يحتاج تحسين')})
+                            ${overallPct}% (${overallPct >= 80 ? 'ممتاز' : (overallPct >= 50 ? 'متوسط' : 'يحتاج تحسين')})${isAllOrNone ? ` • الكل أو لا شيء: ${aonStats.compliantSessions}/${aonStats.totalValidSessions}` : ''}
                          </span>
                       </span>
                    </div>
@@ -4375,6 +4575,8 @@
           const procsObj = grouped[indName];
           const procNames = Object.keys(procsObj);
           const totalQuestionsForInd = procNames.reduce((acc, p) => acc + procsObj[p].length, 0);
+          const isAon = isAllOrNoneIndicator(indName);
+          const escIndJs = indName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
           // 1. Group Header: Indicator
           const indTr = document.createElement('tr');
@@ -4384,13 +4586,17 @@
           if (isAdmin) {
              indActionsHtml = `
                 <div class="flex items-center gap-1.5 flex-wrap">
-                   <button type="button" onclick="openRenameIndicatorModal('${indName.replace(/'/g, "\\'")}')" class="text-[11px] bg-[#FEF3C7]/80 text-[#B45309] hover:bg-[#FEF3C7] px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1" title="تعديل اسم هذا المؤشر">
+                   <button type="button" onclick="toggleIndicatorAllOrNone('${escIndJs}')" class="text-[11px] ${isAon ? 'bg-[#0284C7] text-white hover:bg-[#0369A1] shadow-xs' : 'bg-white border border-[#E2E8F0] text-slate-600 hover:border-[#0284C7] hover:text-[#0284C7]'} px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1.5" title="تطبيق قاعدة الكل أو لا شيء (All-or-None): أي إجابة بلا تحسب التقييم بصفر وتحسب نسبة الالتزام العامة كعدد التقييمات المطابقة بالكامل على إجمالي التقييمات">
+                      <i class="fas ${isAon ? 'fa-toggle-on text-sm' : 'fa-toggle-off text-sm text-slate-400'}"></i>
+                      <span>قاعدة All-or-None: ${isAon ? 'مفعّلة' : 'غير مفعّلة'}</span>
+                   </button>
+                   <button type="button" onclick="openRenameIndicatorModal('${escIndJs}')" class="text-[11px] bg-[#FEF3C7]/80 text-[#B45309] hover:bg-[#FEF3C7] px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1" title="تعديل اسم هذا المؤشر">
                       <i class="fas fa-pen text-[10px]"></i> تعديل اسم المؤشر
                    </button>
-                   <button type="button" onclick="openAddProcedureModal('${indName.replace(/'/g, "\\'")}')" class="text-[11px] bg-[#DCFCE7]/80 text-[#047857] hover:bg-[#DCFCE7] px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1" title="إضافة إجراء جديد لهذا المؤشر وربطه بالتقارير">
+                   <button type="button" onclick="openAddProcedureModal('${escIndJs}')" class="text-[11px] bg-[#DCFCE7]/80 text-[#047857] hover:bg-[#DCFCE7] px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1" title="إضافة إجراء جديد لهذا المؤشر وربطه بالتقارير">
                       <i class="fas fa-plus-circle text-[10px]"></i> إضافة إجراء للمؤشر
                    </button>
-                   <button type="button" onclick="quickAddUnderInd('${indName.replace(/'/g, "\\'")}')" class="text-[11px] bg-white border border-[#E2E8F0] text-[#0D9488] hover:bg-[#0D9488]/10 px-2.5 py-1 rounded-lg font-semibold transition" title="إضافة سؤال جديد لهذا المؤشر">
+                   <button type="button" onclick="quickAddUnderInd('${escIndJs}')" class="text-[11px] bg-white border border-[#E2E8F0] text-[#0D9488] hover:bg-[#0D9488]/10 px-2.5 py-1 rounded-lg font-semibold transition" title="إضافة سؤال جديد لهذا المؤشر">
                       <i class="fas fa-plus ml-1"></i> إضافة سؤال لهذا المؤشر
                    </button>
                 </div>
@@ -4400,12 +4606,13 @@
           indTr.innerHTML = `
              <td colspan="${indColspan}" class="p-2.5 bg-[#F8FAFC]">
                 <div class="flex items-center justify-between flex-wrap gap-2">
-                   <div class="flex items-center gap-2">
+                   <div class="flex items-center gap-2 flex-wrap">
                       <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-[#0D9488] text-white text-xs">
                          <i class="fas fa-chart-pie"></i>
                       </span>
                       <span class="text-xs font-bold text-slate-900">المؤشر: ${indName}</span>
                       <span class="text-[11px] text-slate-500 font-normal tabular-nums">(${procNames.length} إجراء / ${totalQuestionsForInd} أسئلة)</span>
+                      ${isAon ? '<span class="text-[10px] bg-[#0284C7]/10 text-[#0284C7] px-2 py-0.5 rounded-full font-bold">الكل أو لا شيء (All-or-None)</span>' : ''}
                    </div>
                    ${indActionsHtml}
                 </div>
@@ -4706,6 +4913,12 @@
           if (config.indicator_targets[oldName] !== undefined) {
              config.indicator_targets[newName] = config.indicator_targets[oldName];
              delete config.indicator_targets[oldName];
+          }
+       }
+       if (config.indicator_all_or_none) {
+          if (config.indicator_all_or_none[oldName] !== undefined) {
+             config.indicator_all_or_none[newName] = config.indicator_all_or_none[oldName];
+             delete config.indicator_all_or_none[oldName];
           }
        }
 
@@ -5279,7 +5492,8 @@
           departments: el('set-dept').value.split('\n').filter(x=>x.trim()),
           categories: el('set-cat').value.split('\n').filter(x=>x.trim()),
           indicators: config.indicators,
-          indicator_targets: indicator_targets
+          indicator_targets: indicator_targets,
+          indicator_all_or_none: (config && config.indicator_all_or_none && typeof config.indicator_all_or_none === 'object') ? config.indicator_all_or_none : {}
        };
        
        loading(true);
@@ -5288,6 +5502,8 @@
           alert('تم الحفظ بنجاح');
           // تحديث الإعدادات في ذاكرة التطبيق مباشرة (Update In-Memory Config) دون طلب إضافي
           config = newConf;
+          if (typeof clientReportsSummaryCache !== 'undefined') clientReportsSummaryCache.clear();
+          if (typeof clientSessionCache !== 'undefined') clientSessionCache.clear();
           if (newConf.hospital_name) {
              el('brand-name').innerText = newConf.hospital_name;
              if (el('rep-hospital-name')) el('rep-hospital-name').innerText = newConf.hospital_name;
@@ -5361,6 +5577,7 @@
                return null;
            },
            saveAppSettings: () => true,
+           toggleIndicatorAllOrNone: (ind, enabled) => ({ success: true, indicator: ind, enabled: !!enabled, indicator_all_or_none: { [ind]: !!enabled } }),
            renameIndicator: () => ({ success: true }),
            renameProcedure: () => ({ success: true, updatedHistoricalCount: 0 }),
            addProcedureToIndicator: () => ({ success: true, addedToSessionsCount: 0 }),

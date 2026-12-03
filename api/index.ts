@@ -49,6 +49,25 @@ function sanitizeLogoUrl(raw: any): string {
   }
 }
 
+// تنظيف خريطة مؤشرات قاعدة الكل أو لا شيء (All-or-None)
+function sanitizeAllOrNoneMap(raw: any): Record<string, boolean> {
+  const clean: Record<string, boolean> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
+  for (const [k, v] of Object.entries(raw)) {
+    const key = String(k || '').trim();
+    if (key && Boolean(v)) {
+      clean[key] = true;
+    }
+  }
+  return clean;
+}
+
+function isIndicatorAllOrNone(settings: any, indicatorName: any): boolean {
+  const key = String(indicatorName || '').trim();
+  if (!key || !settings || !settings.indicator_all_or_none) return false;
+  return Boolean(settings.indicator_all_or_none[key]);
+}
+
 // تهيئة قاعدة البيانات والتأكد من وجود الجداول والقيم الافتراضية
 async function ensureInitialized(retryCount = 0) {
   if (isInitialized) return;
@@ -301,7 +320,8 @@ async function ensureInitialized(retryCount = 0) {
             depts: []
           }
         ])],
-        ['indicator_targets', JSON.stringify({})]
+        ['indicator_targets', JSON.stringify({})],
+        ['indicator_all_or_none', JSON.stringify({})]
       ];
       for (const [k, v] of defaults) {
         await db.execute({
@@ -501,6 +521,7 @@ async function getAppSettingsInternal(forceRefresh = false) {
   if (!settings.hospital_name) settings.hospital_name = 'مستشفى المنيا الجامعي للعيون';
   settings.header_logo_right = sanitizeLogoUrl(settings.header_logo_right);
   settings.header_logo_left = sanitizeLogoUrl(settings.header_logo_left);
+  settings.indicator_all_or_none = sanitizeAllOrNoneMap(settings.indicator_all_or_none);
   
   cachedSettings = settings;
   cachedSettingsTime = now;
@@ -724,7 +745,7 @@ export default async function handler(req: any, res: any) {
         const keys = [
           'admin_password', 'manager_password', 'user_password', 'hospital_name',
           'header_logo_right', 'header_logo_left',
-          'inspectors', 'departments', 'categories', 'indicators', 'indicator_targets'
+          'inspectors', 'departments', 'categories', 'indicators', 'indicator_targets', 'indicator_all_or_none'
         ];
         for (const k of keys) {
           let val = newSettings[k];
@@ -732,6 +753,10 @@ export default async function handler(req: any, res: any) {
           if (k === 'header_logo_right' || k === 'header_logo_left') {
             val = sanitizeLogoUrl(val);
             newSettings[k] = val;
+          } else if (k === 'indicator_all_or_none') {
+            const cleanMap = sanitizeAllOrNoneMap(val);
+            newSettings[k] = cleanMap;
+            val = JSON.stringify(cleanMap);
           } else if (typeof val !== 'string') {
             val = JSON.stringify(val);
           }
@@ -795,6 +820,30 @@ export default async function handler(req: any, res: any) {
         break;
       }
 
+      case 'toggleIndicatorAllOrNone': {
+        const [indicatorRaw, enabledRaw] = args;
+        const indicator = String(indicatorRaw || '').trim();
+        const enabled = Boolean(enabledRaw);
+        if (!indicator) {
+          result = { success: false, error: 'اسم المؤشر غير محدد' };
+          break;
+        }
+        const settings = await getAppSettingsInternal();
+        const map = sanitizeAllOrNoneMap(settings.indicator_all_or_none);
+        if (enabled) map[indicator] = true;
+        else delete map[indicator];
+
+        await db.execute({
+          sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+          args: ['indicator_all_or_none', JSON.stringify(map)]
+        });
+        updateCachedSettingsInMemory({ indicator_all_or_none: map });
+        invalidateKpiDataCaches(indicator);
+
+        result = { success: true, indicator, enabled, indicator_all_or_none: map };
+        break;
+      }
+
       case 'getSessionStatus': {
         const [inspector, dept, category, indicator, dateStr] = args;
         const dateObj = new Date(dateStr);
@@ -810,18 +859,21 @@ export default async function handler(req: any, res: any) {
           break;
         }
 
+        const settings = await getAppSettingsInternal();
+        const isAllOrNone = isIndicatorAllOrNone(settings, indicator);
+
         // استعلام محدد الأعمدة فقط مع استخدام الفهرس و LIMIT
         const query = await db.execute({
           sql: "SELECT Session_Number, Answer FROM assessment_data WHERE Month = ? AND Year = ? AND Indicator = ? LIMIT 2500",
           args: [m, y, indicator]
         });
 
-        const sessionsMap: Record<number, { yes: number; total: number }> = {};
+        const sessionsMap: Record<number, { yes: number; no: number; total: number }> = {};
         let totalPreviousYes = 0;
         let totalPreviousValid = 0;
         for (const row of query.rows) {
-          const sNum = Number(row.Session_Number);
-          if (!sessionsMap[sNum]) sessionsMap[sNum] = { yes: 0, total: 0 };
+          const sNum = Number(row.Session_Number) || 1;
+          if (!sessionsMap[sNum]) sessionsMap[sNum] = { yes: 0, no: 0, total: 0 };
           const ans = String(row.Answer);
           if (ans !== 'NA') {
             sessionsMap[sNum].total++;
@@ -829,6 +881,8 @@ export default async function handler(req: any, res: any) {
             if (ans === 'Yes') {
               sessionsMap[sNum].yes++;
               totalPreviousYes++;
+            } else if (ans === 'No') {
+              sessionsMap[sNum].no++;
             }
           }
         }
@@ -836,17 +890,26 @@ export default async function handler(req: any, res: any) {
         const sessionNums = Object.keys(sessionsMap);
         let previousScoresSum = 0;
         let validSessionCount = 0;
+        let compliantSessionCount = 0;
 
         for (const sNumStr of sessionNums) {
           const s = sessionsMap[Number(sNumStr)];
           if (s.total > 0) {
-            previousScoresSum += (s.yes / s.total) * 100;
             validSessionCount++;
+            const isSessCompliant = s.no === 0;
+            if (isSessCompliant) compliantSessionCount++;
+            previousScoresSum += isAllOrNone
+              ? (isSessCompliant ? 100 : 0)
+              : (s.yes / s.total) * 100;
           }
         }
 
         const count = sessionNums.length;
-        const previousAverage = validSessionCount > 0 ? Math.round(previousScoresSum / validSessionCount) : null;
+        const previousAverage = validSessionCount > 0
+          ? (isAllOrNone
+              ? Math.round((compliantSessionCount / validSessionCount) * 100)
+              : Math.round(previousScoresSum / validSessionCount))
+          : null;
 
         result = {
           nextSession: count + 1,
@@ -855,6 +918,9 @@ export default async function handler(req: any, res: any) {
           previousScoresSum: Math.round(previousScoresSum),
           previousYesCount: totalPreviousYes,
           previousTotalCount: totalPreviousValid,
+          previousCompliantSessions: compliantSessionCount,
+          previousValidSessions: validSessionCount,
+          isAllOrNone: isAllOrNone,
           remaining: 999999,
           isFull: false
         };
@@ -959,40 +1025,67 @@ export default async function handler(req: any, res: any) {
           break;
         }
 
-        // 2. استخدام التجميع على مستوى SQL (GROUP BY Aggregation) لتقليص حجم القراءة من آلاف الصفوف إلى بضع صفوف فقط
-        let sql = `
-          SELECT 
-            Month, Year, Indicator,
-            COUNT(*) as totalRecords,
-            COUNT(DISTINCT Session_Number) as sessionsCount,
-            SUM(CASE WHEN Answer = 'Yes' THEN 1 ELSE 0 END) as totalYes,
-            SUM(CASE WHEN Answer IN ('Yes', 'No') THEN 1 ELSE 0 END) as totalValid
-          FROM assessment_data
-        `;
+        const settings = await getAppSettingsInternal();
+
+        // 2. استخدام التجميع على مستوى SQL (GROUP BY Session ثم Indicator) لحساب النسبة القياسية ونسبة الكل أو لا شيء في استعلام واحد
+        let whereClause = '';
         const sqlArgs: any[] = [];
         if (monthFilter && monthFilter !== 'all') {
           const [y, m] = monthFilter.split('-').map(Number);
-          sql += " WHERE Month = ? AND Year = ?";
+          whereClause = " WHERE Month = ? AND Year = ?";
           sqlArgs.push(m, y);
         }
-        sql += " GROUP BY Year, Month, Indicator ORDER BY Year DESC, Month DESC, Indicator ASC LIMIT 500";
+
+        const sql = `
+          SELECT
+            Year, Month, Indicator,
+            SUM(sessionRecords) as totalRecords,
+            COUNT(*) as sessionsCount,
+            SUM(sessionYes) as totalYes,
+            SUM(sessionValid) as totalValid,
+            SUM(CASE WHEN sessionValid > 0 THEN 1 ELSE 0 END) as validSessionsCount,
+            SUM(CASE WHEN sessionValid > 0 AND sessionNo = 0 THEN 1 ELSE 0 END) as compliantSessionsCount
+          FROM (
+            SELECT
+              Year, Month, Indicator, COALESCE(Session_Number, 1) as Session_Number,
+              COUNT(*) as sessionRecords,
+              SUM(CASE WHEN Answer = 'Yes' THEN 1 ELSE 0 END) as sessionYes,
+              SUM(CASE WHEN Answer = 'No' THEN 1 ELSE 0 END) as sessionNo,
+              SUM(CASE WHEN Answer IN ('Yes', 'No') THEN 1 ELSE 0 END) as sessionValid
+            FROM assessment_data
+            ${whereClause}
+            GROUP BY Year, Month, Indicator, COALESCE(Session_Number, 1)
+          ) s
+          GROUP BY Year, Month, Indicator
+          ORDER BY Year DESC, Month DESC, Indicator ASC
+          LIMIT 500
+        `;
 
         const query = await db.execute({ sql, args: sqlArgs });
         const summary = query.rows.map(r => {
           const m = Number(r.Month);
           const y = Number(r.Year);
+          const indName = String(r.Indicator || 'غير محدد').trim();
           const totalValid = Number(r.totalValid) || 0;
           const totalYes = Number(r.totalYes) || 0;
-          const score = totalValid > 0 ? Math.round((totalYes / totalValid) * 100) : 0;
+          const validSessionsCount = Number(r.validSessionsCount) || 0;
+          const compliantSessionsCount = Number(r.compliantSessionsCount) || 0;
+          const isAllOrNone = isIndicatorAllOrNone(settings, indName);
+          const score = isAllOrNone
+            ? (validSessionsCount > 0 ? Math.round((compliantSessionsCount / validSessionsCount) * 100) : 0)
+            : (totalValid > 0 ? Math.round((totalYes / totalValid) * 100) : 0);
           return {
             month: `${y}-${("0" + m).slice(-2)}`,
             year: y,
             monthNum: m,
-            indicator: String(r.Indicator || 'غير محدد').trim(),
+            indicator: indName,
             score: score,
             totalYes: totalYes,
             totalValid: totalValid,
             sessionsCount: Number(r.sessionsCount) || 1,
+            validSessionsCount: validSessionsCount,
+            compliantSessionsCount: compliantSessionsCount,
+            isAllOrNone: isAllOrNone,
             totalRecords: Number(r.totalRecords) || 0
           };
         });
@@ -1581,6 +1674,12 @@ export default async function handler(req: any, res: any) {
           delete targets[oldName];
         }
 
+        const allOrNoneMap = sanitizeAllOrNoneMap(settings.indicator_all_or_none);
+        if (allOrNoneMap[oldName]) {
+          allOrNoneMap[newName] = true;
+          delete allOrNoneMap[oldName];
+        }
+
         await db.execute({
           sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
           args: ['indicators', JSON.stringify(indicators)]
@@ -1588,6 +1687,10 @@ export default async function handler(req: any, res: any) {
         await db.execute({
           sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
           args: ['indicator_targets', JSON.stringify(targets)]
+        });
+        await db.execute({
+          sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+          args: ['indicator_all_or_none', JSON.stringify(allOrNoneMap)]
         });
 
         // 2. Update historical data in assessment_data if requested
@@ -1601,7 +1704,7 @@ export default async function handler(req: any, res: any) {
         }
 
         // تحديث الذاكرة محلياً فوراً
-        updateCachedSettingsInMemory({ indicators, indicator_targets: targets });
+        updateCachedSettingsInMemory({ indicators, indicator_targets: targets, indicator_all_or_none: allOrNoneMap });
         invalidateKpiDataCaches();
 
         result = { success: true, oldName, newName, updatedRecordsCount, settingsUpdated: modified };
@@ -1684,7 +1787,8 @@ export default async function handler(req: any, res: any) {
             monthlyDept: { labels:[], data:[] },
             annual: { labels:[], data:[] }, 
             totalInspections: 0, 
-            overallCompliance: 0 
+            overallCompliance: 0,
+            isAllOrNone: false
           };
           break;
         }
@@ -1699,11 +1803,13 @@ export default async function handler(req: any, res: any) {
           break;
         }
 
+        const settings = await getAppSettingsInternal();
+        const isAllOrNone = isIndicatorAllOrNone(settings, indicator);
         const [targetYear, targetMonth] = monthStr.split('-').map(Number);
 
-        // 2. طلب الأعمدة المطلوبة فقط (Month, Department, Category, Answer) مع LIMIT 10000 بدلاً من SELECT *
+        // 2. طلب الأعمدة المطلوبة فقط (Month, Department, Category, Session_Number, Answer) مع LIMIT 10000
         const query = await db.execute({
-          sql: "SELECT Month, Department, Category, Answer FROM assessment_data WHERE Indicator = ? AND Year = ? LIMIT 10000",
+          sql: "SELECT Month, Department, Category, Session_Number, Answer FROM assessment_data WHERE Indicator = ? AND Year = ? LIMIT 10000",
           args: [indicator, targetYear]
         });
         const data = query.rows;
@@ -1719,38 +1825,102 @@ export default async function handler(req: any, res: any) {
         let globalTotal = 0;
         let globalYes = 0;
 
-        for (const row of data) {
-          const rMonth = Number(row.Month);
-          const rDept = row.Department ? String(row.Department) : '';
-          const rCategory = row.Category ? String(row.Category) : '';
-          const rAnswer = row.Answer ? String(row.Answer) : '';
-          
-          if (rAnswer === 'NA') continue;
+        if (isAllOrNone) {
+          // تجميع على مستوى الجلسة لقاعدة الكل أو لا شيء (All-or-None):
+          // الجلسة تُحسب مطابقة فقط إذا كانت جميع إجاباتها الصالحة "نعم" ولا توجد أي إجابة "لا"
+          const annualSessions: Record<string, { month: number, valid: number, no: number }> = {};
+          const deptSessions: Record<string, { dept: string, valid: number, no: number }> = {};
+          const catSessions: Record<string, { cat: string, valid: number, no: number }> = {};
 
-          // Annual
-          if (!annualStats[rMonth]) annualStats[rMonth] = { total: 0, yes: 0 };
-          annualStats[rMonth].total++;
-          if (rAnswer === 'Yes') annualStats[rMonth].yes++;
+          for (const row of data) {
+            const rMonth = Number(row.Month);
+            const rSess = Number(row.Session_Number) || 1;
+            const rDept = row.Department ? String(row.Department).trim() : '';
+            const rCategory = row.Category ? String(row.Category).trim() : '';
+            const rAnswer = row.Answer ? String(row.Answer) : '';
 
-          // Monthly breakdown
-          if (rMonth === targetMonth) {
-            // Category Stats (only if category specified)
-            if (rCategory && rCategory.trim()) {
-              if (!catStats[rCategory]) catStats[rCategory] = { total: 0, yes: 0 };
-              catStats[rCategory].total++;
-              if (rAnswer === 'Yes') catStats[rCategory].yes++;
+            if (rAnswer === 'NA') continue;
+
+            const annKey = `${rMonth}___${rSess}`;
+            if (!annualSessions[annKey]) annualSessions[annKey] = { month: rMonth, valid: 0, no: 0 };
+            annualSessions[annKey].valid++;
+            if (rAnswer === 'No') annualSessions[annKey].no++;
+
+            if (rMonth === targetMonth) {
+              if (rDept) {
+                const dKey = `${rDept}___${rSess}`;
+                if (!deptSessions[dKey]) deptSessions[dKey] = { dept: rDept, valid: 0, no: 0 };
+                deptSessions[dKey].valid++;
+                if (rAnswer === 'No') deptSessions[dKey].no++;
+              }
+              if (rCategory) {
+                const cKey = `${rCategory}___${rSess}`;
+                if (!catSessions[cKey]) catSessions[cKey] = { cat: rCategory, valid: 0, no: 0 };
+                catSessions[cKey].valid++;
+                if (rAnswer === 'No') catSessions[cKey].no++;
+              }
             }
+          }
 
-            // Department Stats (only if department specified)
-            if (rDept && rDept.trim()) {
-              if (!deptStats[rDept]) deptStats[rDept] = { total: 0, yes: 0 };
-              deptStats[rDept].total++;
-              if (rAnswer === 'Yes') deptStats[rDept].yes++;
+          for (const s of Object.values(annualSessions)) {
+            if (s.valid === 0) continue;
+            if (!annualStats[s.month]) annualStats[s.month] = { total: 0, yes: 0 };
+            annualStats[s.month].total++;
+            if (s.no === 0) annualStats[s.month].yes++;
+
+            if (s.month === targetMonth) {
+              globalTotal++;
+              if (s.no === 0) globalYes++;
             }
+          }
+
+          for (const s of Object.values(deptSessions)) {
+            if (s.valid === 0) continue;
+            if (!deptStats[s.dept]) deptStats[s.dept] = { total: 0, yes: 0 };
+            deptStats[s.dept].total++;
+            if (s.no === 0) deptStats[s.dept].yes++;
+          }
+
+          for (const s of Object.values(catSessions)) {
+            if (s.valid === 0) continue;
+            if (!catStats[s.cat]) catStats[s.cat] = { total: 0, yes: 0 };
+            catStats[s.cat].total++;
+            if (s.no === 0) catStats[s.cat].yes++;
+          }
+        } else {
+          for (const row of data) {
+            const rMonth = Number(row.Month);
+            const rDept = row.Department ? String(row.Department) : '';
+            const rCategory = row.Category ? String(row.Category) : '';
+            const rAnswer = row.Answer ? String(row.Answer) : '';
             
-            // Global Card Stats
-            globalTotal++;
-            if (rAnswer === 'Yes') globalYes++;
+            if (rAnswer === 'NA') continue;
+
+            // Annual
+            if (!annualStats[rMonth]) annualStats[rMonth] = { total: 0, yes: 0 };
+            annualStats[rMonth].total++;
+            if (rAnswer === 'Yes') annualStats[rMonth].yes++;
+
+            // Monthly breakdown
+            if (rMonth === targetMonth) {
+              // Category Stats (only if category specified)
+              if (rCategory && rCategory.trim()) {
+                if (!catStats[rCategory]) catStats[rCategory] = { total: 0, yes: 0 };
+                catStats[rCategory].total++;
+                if (rAnswer === 'Yes') catStats[rCategory].yes++;
+              }
+
+              // Department Stats (only if department specified)
+              if (rDept && rDept.trim()) {
+                if (!deptStats[rDept]) deptStats[rDept] = { total: 0, yes: 0 };
+                deptStats[rDept].total++;
+                if (rAnswer === 'Yes') deptStats[rDept].yes++;
+              }
+              
+              // Global Card Stats
+              globalTotal++;
+              if (rAnswer === 'Yes') globalYes++;
+            }
           }
         }
 
@@ -1775,6 +1945,9 @@ export default async function handler(req: any, res: any) {
           monthlyDept: getChartData(deptStats),
           annual: { labels: annualLabels, data: annualData },
           totalInspections: globalTotal,
+          compliantSessions: isAllOrNone ? globalYes : undefined,
+          totalSessions: isAllOrNone ? globalTotal : undefined,
+          isAllOrNone: isAllOrNone,
           overallCompliance: globalTotal ? Math.round((globalYes / globalTotal) * 100) : 0
         };
 
