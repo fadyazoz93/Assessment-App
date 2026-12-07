@@ -32,6 +32,8 @@ import { createClient } from "@libsql/client";
 import { db, resetDb } from "./lib/db.js";
 import fs from "fs";
 import path from "path";
+import dns from "dns/promises";
+import net from "net";
 
 let isInitialized = false;
 
@@ -47,6 +49,164 @@ function sanitizeLogoUrl(raw: any): string {
   } catch {
     return '';
   }
+}
+
+// التحقق من عناوين IP الخاصة/الداخلية لحماية الطلبات الخارجية على الخادم
+function isPrivateOrReservedIp(ipRaw: string): boolean {
+  const ip = ipRaw.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 192 && b === 0 && parts[2] === 0) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    if (ip === '::' || ip === '::1') return true;
+    if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
+    if (ip.startsWith('fe8') || ip.startsWith('fe9') || ip.startsWith('fea') || ip.startsWith('feb')) return true;
+    if (ip.startsWith('ff')) return true;
+    if (ip.startsWith('::ffff:')) {
+      const mapped = ip.slice(7);
+      if (net.isIPv4(mapped)) return isPrivateOrReservedIp(mapped);
+    }
+    return false;
+  }
+  return false;
+}
+
+function isBlockedHostname(hostnameRaw: string): boolean {
+  const host = hostnameRaw.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal' ||
+    host === 'metadata'
+  ) {
+    return true;
+  }
+  if (net.isIP(host)) {
+    return isPrivateOrReservedIp(host);
+  }
+  return false;
+}
+
+// تطبيع والتحقق من رابط استقبال ميزان الأداء الخاص بكل مؤشر (مثال: https://mueh-ipc-kpis.vercel.app/api/ingest/<id>)
+function normalizeMizanIndicatorUrl(raw: any): { valid: boolean; url: string; error?: string } {
+  if (typeof raw !== 'string') {
+    return { valid: false, url: '', error: 'يرجى إدخال رابط استقبال ميزان الأداء للمؤشر' };
+  }
+  let trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: false, url: '', error: 'يرجى إدخال رابط استقبال ميزان الأداء للمؤشر' };
+  }
+  if (trimmed.length > 2048) {
+    return { valid: false, url: '', error: 'الرابط طويل جداً وغير صالح' };
+  }
+  if (!/^https?:\/\//i.test(trimmed)) {
+    trimmed = 'https://' + trimmed;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, url: '', error: 'صيغة رابط الاستقبال غير صحيحة' };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { valid: false, url: '', error: 'يُسمح فقط بروابط https أو http' };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, url: '', error: 'الرابط غير مسموح باحتوائه على بيانات دخول' };
+  }
+  if (isBlockedHostname(parsed.hostname)) {
+    return { valid: false, url: '', error: 'النطاق المدخل غير مسموح به للاتصال الخارجي' };
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, '').replace(/\/{2,}/g, '/');
+  if (!cleanPath || cleanPath === '/') {
+    return { valid: false, url: '', error: 'يرجى إدخال رابط الاستقبال الكامل الخاص بالمؤشر (مثال: .../api/ingest/معرّف-المؤشر)' };
+  }
+  parsed.pathname = cleanPath;
+  parsed.hash = '';
+  return { valid: true, url: parsed.toString() };
+}
+
+function sanitizeMizanIndicatorUrls(raw: any): Record<string, string> {
+  const clean: Record<string, string> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
+  for (const [k, v] of Object.entries(raw)) {
+    const key = String(k || '').trim();
+    const valRaw = String(v || '').trim();
+    if (!key || !valRaw || key.length > 300) continue;
+    const norm = normalizeMizanIndicatorUrl(valRaw);
+    if (norm.valid && norm.url) {
+      clean[key] = norm.url;
+    }
+  }
+  return clean;
+}
+
+function sanitizeMizanIndicatorNames(raw: any): Record<string, string> {
+  const clean: Record<string, string> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
+  for (const [k, v] of Object.entries(raw)) {
+    const key = String(k || '').trim();
+    const val = String(v || '').trim();
+    if (key && val && key.length <= 300) {
+      clean[key] = val.slice(0, 300);
+    }
+  }
+  return clean;
+}
+
+async function assertSafeExternalUrl(urlStr: string): Promise<URL> {
+  const parsed = new URL(urlStr);
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('بروتوكول الرابط غير مدعوم');
+  }
+  if (parsed.username || parsed.password || isBlockedHostname(parsed.hostname)) {
+    throw new Error('عنوان الخادم غير مسموح به');
+  }
+  const lookups = await dns.lookup(parsed.hostname, { all: true });
+  if (!lookups || lookups.length === 0) {
+    throw new Error('تعذر العثور على خادم تطبيق ميزان الأداء');
+  }
+  for (const entry of lookups) {
+    if (isPrivateOrReservedIp(entry.address)) {
+      throw new Error('عنوان الخادم المحلول غير مسموح به للاتصال الخارجي');
+    }
+  }
+  return parsed;
+}
+
+async function safeExternalFetch(initialUrl: string, init: RequestInit, maxRedirects = 2): Promise<Response> {
+  let currentUrl = initialUrl;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    await assertSafeExternalUrl(currentUrl);
+    const resp = await fetch(currentUrl, {
+      ...init,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15000)
+    });
+    if (resp.status >= 300 && resp.status < 400) {
+      const loc = resp.headers.get('location');
+      if (!loc) return resp;
+      const nextUrl = new URL(loc, currentUrl).toString();
+      currentUrl = nextUrl;
+      continue;
+    }
+    return resp;
+  }
+  throw new Error('تجاوز عدد عمليات إعادة التوجيه المسموح بها');
 }
 
 // تنظيف خريطة مؤشرات قاعدة الكل أو لا شيء (All-or-None)
@@ -321,7 +481,9 @@ async function ensureInitialized(retryCount = 0) {
           }
         ])],
         ['indicator_targets', JSON.stringify({})],
-        ['indicator_all_or_none', JSON.stringify({})]
+        ['indicator_all_or_none', JSON.stringify({})],
+        ['mizan_indicator_urls', JSON.stringify({})],
+        ['mizan_indicator_names', JSON.stringify({})]
       ];
       for (const [k, v] of defaults) {
         await db.execute({
@@ -522,6 +684,8 @@ async function getAppSettingsInternal(forceRefresh = false) {
   settings.header_logo_right = sanitizeLogoUrl(settings.header_logo_right);
   settings.header_logo_left = sanitizeLogoUrl(settings.header_logo_left);
   settings.indicator_all_or_none = sanitizeAllOrNoneMap(settings.indicator_all_or_none);
+  settings.mizan_indicator_urls = sanitizeMizanIndicatorUrls(settings.mizan_indicator_urls);
+  settings.mizan_indicator_names = sanitizeMizanIndicatorNames(settings.mizan_indicator_names);
   
   cachedSettings = settings;
   cachedSettingsTime = now;
@@ -745,7 +909,8 @@ export default async function handler(req: any, res: any) {
         const keys = [
           'admin_password', 'manager_password', 'user_password', 'hospital_name',
           'header_logo_right', 'header_logo_left',
-          'inspectors', 'departments', 'categories', 'indicators', 'indicator_targets', 'indicator_all_or_none'
+          'inspectors', 'departments', 'categories', 'indicators', 'indicator_targets', 'indicator_all_or_none',
+          'mizan_indicator_urls', 'mizan_indicator_names'
         ];
         for (const k of keys) {
           let val = newSettings[k];
@@ -753,6 +918,14 @@ export default async function handler(req: any, res: any) {
           if (k === 'header_logo_right' || k === 'header_logo_left') {
             val = sanitizeLogoUrl(val);
             newSettings[k] = val;
+          } else if (k === 'mizan_indicator_urls') {
+            const cleanUrls = sanitizeMizanIndicatorUrls(val);
+            newSettings[k] = cleanUrls;
+            val = JSON.stringify(cleanUrls);
+          } else if (k === 'mizan_indicator_names') {
+            const cleanNames = sanitizeMizanIndicatorNames(val);
+            newSettings[k] = cleanNames;
+            val = JSON.stringify(cleanNames);
           } else if (k === 'indicator_all_or_none') {
             const cleanMap = sanitizeAllOrNoneMap(val);
             newSettings[k] = cleanMap;
@@ -841,6 +1014,294 @@ export default async function handler(req: any, res: any) {
         invalidateKpiDataCaches(indicator);
 
         result = { success: true, indicator, enabled, indicator_all_or_none: map };
+        break;
+      }
+
+      case 'saveMizanIndicatorUrls': {
+        const [urlsMapRaw, namesMapRaw] = args;
+        const cleanUrls: Record<string, string> = {};
+        if (urlsMapRaw && typeof urlsMapRaw === 'object' && !Array.isArray(urlsMapRaw)) {
+          for (const [k, v] of Object.entries(urlsMapRaw)) {
+            const ind = String(k || '').trim();
+            const rawUrl = String(v || '').trim();
+            if (!ind || !rawUrl) continue;
+            const norm = normalizeMizanIndicatorUrl(rawUrl);
+            if (!norm.valid) {
+              result = {
+                success: false,
+                error: `رابط المؤشر «${ind}» غير صالح: ${norm.error || 'صيغة غير صحيحة'}`,
+                invalidIndicator: ind
+              };
+              break;
+            }
+            cleanUrls[ind] = norm.url;
+          }
+          if (result && result.success === false) {
+            break;
+          }
+        }
+
+        const existingSettings = await getAppSettingsInternal();
+        const existingNames = sanitizeMizanIndicatorNames(existingSettings.mizan_indicator_names);
+        const incomingNames = sanitizeMizanIndicatorNames(namesMapRaw);
+        const mergedNames: Record<string, string> = {};
+        for (const ind of Object.keys(cleanUrls)) {
+          if (incomingNames[ind]) mergedNames[ind] = incomingNames[ind];
+          else if (existingNames[ind]) mergedNames[ind] = existingNames[ind];
+        }
+
+        await db.execute({
+          sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+          args: ['mizan_indicator_urls', JSON.stringify(cleanUrls)]
+        });
+        await db.execute({
+          sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+          args: ['mizan_indicator_names', JSON.stringify(mergedNames)]
+        });
+
+        updateCachedSettingsInMemory({
+          mizan_indicator_urls: cleanUrls,
+          mizan_indicator_names: mergedNames
+        });
+
+        result = {
+          success: true,
+          mizan_indicator_urls: cleanUrls,
+          mizan_indicator_names: mergedNames
+        };
+        break;
+      }
+
+      case 'testMizanIndicatorUrl': {
+        const [indicatorRaw, urlRaw] = args;
+        const indicator = String(indicatorRaw || '').trim();
+        const norm = normalizeMizanIndicatorUrl(urlRaw);
+        if (!norm.valid) {
+          result = { success: false, indicator, error: norm.error || 'رابط الاستقبال غير صالح' };
+          break;
+        }
+        try {
+          const response = await safeExternalFetch(norm.url, {
+            method: 'GET',
+            headers: { 'Accept': 'application/json' }
+          });
+          const text = await response.text();
+          let data: any = null;
+          try {
+            data = text ? JSON.parse(text) : {};
+          } catch {
+            data = null;
+          }
+          if (!response.ok || (data && (data.error || data.ok === false || data.success === false))) {
+            const errMsg = (data && (data.error || data.message)) || `فشل الاتصال برابط المؤشر (رمز الحالة: ${response.status})`;
+            result = { success: false, indicator, url: norm.url, error: String(errMsg) };
+            break;
+          }
+          const kpiName = String(data?.kpi?.name || data?.name || '').trim().slice(0, 300);
+          if (!kpiName) {
+            result = {
+              success: false,
+              indicator,
+              url: norm.url,
+              error: 'الاستجابة من الرابط لا تحتوي على اسم المؤشر (response.kpi.name)'
+            };
+            break;
+          }
+
+          // حفظ الرابط واسم المؤشر المطابق مباشرة في الإعدادات عند نجاح الاختبار إذا تم تمرير اسم المؤشر
+          if (indicator) {
+            const settings = await getAppSettingsInternal();
+            const urlsMap = sanitizeMizanIndicatorUrls(settings.mizan_indicator_urls);
+            const namesMap = sanitizeMizanIndicatorNames(settings.mizan_indicator_names);
+            urlsMap[indicator] = norm.url;
+            namesMap[indicator] = kpiName;
+            await db.execute({
+              sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+              args: ['mizan_indicator_urls', JSON.stringify(urlsMap)]
+            });
+            await db.execute({
+              sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+              args: ['mizan_indicator_names', JSON.stringify(namesMap)]
+            });
+            updateCachedSettingsInMemory({
+              mizan_indicator_urls: urlsMap,
+              mizan_indicator_names: namesMap
+            });
+          }
+
+          result = {
+            success: true,
+            indicator,
+            url: norm.url,
+            kpiName
+          };
+        } catch (fetchErr: any) {
+          const msg = fetchErr?.name === 'TimeoutError'
+            ? 'انتهت مهلة الاتصال بالرابط. يرجى التحقق من صحة الرابط والمحاولة مرة أخرى.'
+            : (fetchErr?.message || 'تعذر الاتصال برابط الاستقبال');
+          result = { success: false, indicator, url: norm.url, error: msg };
+        }
+        break;
+      }
+
+      case 'exportAllToMizan': {
+        const [sourceAppRaw] = args;
+        const settings = await getAppSettingsInternal();
+        const urlsMap = sanitizeMizanIndicatorUrls(settings.mizan_indicator_urls);
+        const configuredEntries = Object.entries(urlsMap);
+
+        if (configuredEntries.length === 0) {
+          result = {
+            success: false,
+            error: 'لا توجد مؤشرات لديها رابط استقبال محفوظ. يرجى إدخال وحفظ رابط كل مؤشر في صفحة الإعدادات أولاً.',
+            results: []
+          };
+          break;
+        }
+
+        const sourceApp = String(sourceAppRaw || 'التقييمات الدورية').trim().slice(0, 150) || 'التقييمات الدورية';
+
+        // جلب ملخص جميع الشهور لكل المؤشرات بحساب موحد (الكل أو لا شيء أو متوسط الجلسات)
+        const sql = `
+          SELECT
+            Year, Month, Indicator,
+            SUM(CASE WHEN sessionValid > 0 THEN 1 ELSE 0 END) as validSessionsCount,
+            SUM(CASE WHEN sessionValid > 0 AND sessionNo = 0 THEN 1 ELSE 0 END) as compliantSessionsCount,
+            SUM(CASE WHEN sessionValid > 0 THEN (sessionYes * 100.0 / sessionValid) ELSE 0 END) as sessionScoresSum
+          FROM (
+            SELECT
+              Year, Month, TRIM(Indicator) as Indicator, COALESCE(Session_Number, 1) as Session_Number,
+              SUM(CASE WHEN Answer = 'Yes' THEN 1 ELSE 0 END) as sessionYes,
+              SUM(CASE WHEN Answer = 'No' THEN 1 ELSE 0 END) as sessionNo,
+              SUM(CASE WHEN Answer IN ('Yes', 'No') THEN 1 ELSE 0 END) as sessionValid
+            FROM assessment_data
+            GROUP BY Year, Month, TRIM(Indicator), COALESCE(Session_Number, 1)
+          ) s
+          GROUP BY Year, Month, Indicator
+          ORDER BY Year ASC, Month ASC
+        `;
+        const query = await db.execute(sql);
+
+        // تجميع بيانات الأشهر لكل مؤشر
+        const itemsByIndicator = new Map<string, Array<{ period: string; value: number }>>();
+        for (const r of query.rows) {
+          const y = Number(r.Year);
+          const m = Number(r.Month);
+          const indName = String(r.Indicator || '').trim();
+          const validSessionsCount = Number(r.validSessionsCount) || 0;
+          if (!indName || !Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12 || validSessionsCount <= 0) {
+            continue;
+          }
+          const compliantSessionsCount = Number(r.compliantSessionsCount) || 0;
+          const sessionScoresSum = Number(r.sessionScoresSum) || 0;
+          const isAllOrNone = isIndicatorAllOrNone(settings, indName);
+          const rawPct = isAllOrNone
+            ? (compliantSessionsCount / validSessionsCount) * 100
+            : (sessionScoresSum / validSessionsCount);
+          const value = Number(Math.max(0, Math.min(100, rawPct)).toFixed(1));
+          const period = `${y}-${String(m).padStart(2, '0')}`;
+
+          if (!itemsByIndicator.has(indName)) itemsByIndicator.set(indName, []);
+          itemsByIndicator.get(indName)!.push({ period, value });
+        }
+
+        // إرسال طلب POST مستقل لكل مؤشر لديه رابط محفوظ (بالتوازي لتسريع التصدير)
+        const exportResults = await Promise.all(configuredEntries.map(async ([indicator, rawUrl]) => {
+          const norm = normalizeMizanIndicatorUrl(rawUrl);
+          if (!norm.valid) {
+            return {
+              indicator,
+              url: rawUrl,
+              success: false,
+              appliedCount: 0,
+              monthsCount: 0,
+              error: norm.error || 'رابط الاستقبال غير صالح'
+            };
+          }
+
+          const items = itemsByIndicator.get(indicator) || [];
+          if (items.length === 0) {
+            return {
+              indicator,
+              url: norm.url,
+              success: false,
+              appliedCount: 0,
+              monthsCount: 0,
+              skipped: true,
+              error: 'لا توجد تقييمات مسجلة لهذا المؤشر في قاعدة البيانات لتصديرها'
+            };
+          }
+
+          const payload = {
+            replaceExisting: true,
+            sourceApp,
+            items
+          };
+
+          try {
+            const response = await safeExternalFetch(norm.url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            const text = await response.text();
+            let data: any = null;
+            try {
+              data = text ? JSON.parse(text) : {};
+            } catch {
+              data = null;
+            }
+            if (!response.ok || (data && (data.error || data.ok === false || data.success === false))) {
+              const errMsg = (data && (data.error || data.message)) || `فشل التصدير إلى ميزان الأداء (رمز الحالة: ${response.status})`;
+              return {
+                indicator,
+                url: norm.url,
+                success: false,
+                appliedCount: 0,
+                monthsCount: items.length,
+                error: String(errMsg)
+              };
+            }
+
+            const appliedCount = (data && typeof data.appliedCount === 'number')
+              ? data.appliedCount
+              : items.length;
+            const kpiName = String(data?.kpi?.name || settings.mizan_indicator_names?.[indicator] || '').trim();
+
+            return {
+              indicator,
+              url: norm.url,
+              success: true,
+              appliedCount,
+              monthsCount: items.length,
+              ...(kpiName ? { kpiName } : {})
+            };
+          } catch (postErr: any) {
+            const msg = postErr?.name === 'TimeoutError'
+              ? 'انتهت مهلة الإرسال إلى ميزان الأداء. يرجى المحاولة مرة أخرى.'
+              : (postErr?.message || 'تعذر إرسال البيانات إلى ميزان الأداء');
+            return {
+              indicator,
+              url: norm.url,
+              success: false,
+              appliedCount: 0,
+              monthsCount: items.length,
+              error: msg
+            };
+          }
+        }));
+
+        const succeededCount = exportResults.filter(r => r.success).length;
+        const totalAppliedMonths = exportResults.reduce((acc, r) => acc + (r.success ? r.appliedCount : 0), 0);
+
+        result = {
+          success: succeededCount > 0,
+          totalIndicators: exportResults.length,
+          succeededCount,
+          failedCount: exportResults.length - succeededCount,
+          totalAppliedMonths,
+          results: exportResults
+        };
         break;
       }
 
@@ -1073,15 +1534,18 @@ export default async function handler(req: any, res: any) {
           const compliantSessionsCount = Number(r.compliantSessionsCount) || 0;
           const sessionScoresSum = Number(r.sessionScoresSum) || 0;
           const isAllOrNone = isIndicatorAllOrNone(settings, indName);
-          const score = isAllOrNone
-            ? (validSessionsCount > 0 ? Math.round((compliantSessionsCount / validSessionsCount) * 100) : 0)
-            : (validSessionsCount > 0 ? Math.round(sessionScoresSum / validSessionsCount) : 0);
+          const rawPct = isAllOrNone
+            ? (validSessionsCount > 0 ? (compliantSessionsCount / validSessionsCount) * 100 : 0)
+            : (validSessionsCount > 0 ? sessionScoresSum / validSessionsCount : 0);
+          const score = Math.round(rawPct);
+          const exactScore = Number(rawPct.toFixed(1));
           return {
             month: `${y}-${("0" + m).slice(-2)}`,
             year: y,
             monthNum: m,
             indicator: indName,
             score: score,
+            exactScore: exactScore,
             totalYes: totalYes,
             totalValid: totalValid,
             sessionsCount: Number(r.sessionsCount) || 1,
@@ -1683,6 +2147,17 @@ export default async function handler(req: any, res: any) {
           delete allOrNoneMap[oldName];
         }
 
+        const mizanIndicatorUrls = sanitizeMizanIndicatorUrls(settings.mizan_indicator_urls);
+        if (mizanIndicatorUrls[oldName] !== undefined) {
+          mizanIndicatorUrls[newName] = mizanIndicatorUrls[oldName];
+          delete mizanIndicatorUrls[oldName];
+        }
+        const mizanIndicatorNames = sanitizeMizanIndicatorNames(settings.mizan_indicator_names);
+        if (mizanIndicatorNames[oldName] !== undefined) {
+          mizanIndicatorNames[newName] = mizanIndicatorNames[oldName];
+          delete mizanIndicatorNames[oldName];
+        }
+
         await db.execute({
           sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
           args: ['indicators', JSON.stringify(indicators)]
@@ -1694,6 +2169,14 @@ export default async function handler(req: any, res: any) {
         await db.execute({
           sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
           args: ['indicator_all_or_none', JSON.stringify(allOrNoneMap)]
+        });
+        await db.execute({
+          sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+          args: ['mizan_indicator_urls', JSON.stringify(mizanIndicatorUrls)]
+        });
+        await db.execute({
+          sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+          args: ['mizan_indicator_names', JSON.stringify(mizanIndicatorNames)]
         });
 
         // 2. Update historical data in assessment_data if requested
@@ -1707,7 +2190,13 @@ export default async function handler(req: any, res: any) {
         }
 
         // تحديث الذاكرة محلياً فوراً
-        updateCachedSettingsInMemory({ indicators, indicator_targets: targets, indicator_all_or_none: allOrNoneMap });
+        updateCachedSettingsInMemory({
+          indicators,
+          indicator_targets: targets,
+          indicator_all_or_none: allOrNoneMap,
+          mizan_indicator_urls: mizanIndicatorUrls,
+          mizan_indicator_names: mizanIndicatorNames
+        });
         invalidateKpiDataCaches();
 
         result = { success: true, oldName, newName, updatedRecordsCount, settingsUpdated: modified };

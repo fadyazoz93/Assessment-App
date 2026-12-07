@@ -848,6 +848,55 @@
         </div>
      </div>
 
+     <!-- Modal: Export All Data to Mizan (تصدير جميع البيانات إلى ميزان الأداء) -->
+     <div id="mizan-export-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[125] flex items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl shadow-2xl border border-[#E2E8F0] w-full max-w-2xl p-6 max-h-[90vh] flex flex-col">
+           <div class="flex justify-between items-center border-b border-[#E2E8F0] pb-3.5 mb-4 flex-shrink-0">
+              <div class="flex items-center gap-2.5">
+                 <span class="w-9 h-9 rounded-xl bg-[#0284C7]/10 text-[#0284C7] flex items-center justify-center text-sm">
+                    <i class="fas fa-paper-plane"></i>
+                 </span>
+                 <div>
+                    <h3 class="text-base font-bold text-slate-900">تصدير جميع البيانات إلى ميزان الأداء</h3>
+                    <p class="text-[11px] text-slate-500">إرسال بيانات كافة الأشهر لكل مؤشر لديه رابط استقبال محفوظ عبر طلب مستقل</p>
+                 </div>
+              </div>
+              <button type="button" onclick="closeMizanExportModal()" class="text-slate-400 hover:text-slate-600 text-lg transition p-1" aria-label="إغلاق">
+                 <i class="fas fa-times"></i>
+              </button>
+           </div>
+
+           <div class="space-y-4 overflow-y-auto flex-1 pl-1">
+              <!-- Overall Status Banner (Loading / Summary / Error) -->
+              <div id="mizan-export-status" class="hidden rounded-xl p-3.5 text-xs font-semibold border"></div>
+
+              <!-- Per-Indicator Results Container -->
+              <div class="border border-[#E2E8F0] rounded-2xl overflow-hidden">
+                 <div class="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex flex-wrap justify-between items-center gap-2">
+                    <span class="text-xs font-bold text-slate-800">نتائج التصدير حسب كل مؤشر</span>
+                    <span id="mizan-export-summary-count" class="text-[11px] font-semibold text-slate-500 tabular-nums"></span>
+                 </div>
+                 <div id="mizan-export-results-list" class="divide-y divide-[#E2E8F0] max-h-80 overflow-y-auto bg-white">
+                    <!-- populated dynamically via DOM APIs -->
+                 </div>
+              </div>
+           </div>
+
+           <div class="flex flex-wrap gap-2.5 mt-5 pt-4 border-t border-[#E2E8F0] flex-shrink-0">
+              <button type="button" id="btn-confirm-mizan-export" onclick="executeMizanExportAll()" class="flex-1 bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 disabled:cursor-not-allowed text-white py-2.5 px-4 rounded-xl font-bold text-sm shadow-xs transition flex items-center justify-center gap-2">
+                 <i id="mizan-export-btn-icon" class="fas fa-paper-plane text-xs"></i>
+                 <span id="mizan-export-btn-text">إعادة التصدير الآن</span>
+              </button>
+              <button type="button" id="btn-mizan-goto-settings" onclick="goToMizanSettings()" class="hidden px-4 bg-[#F8FAFC] hover:bg-[#F1F5F9] text-[#0284C7] border border-[#E2E8F0] py-2.5 rounded-xl font-bold text-xs md:text-sm transition">
+                 <i class="fas fa-cog ml-1"></i> إعدادات الروابط
+              </button>
+              <button type="button" onclick="closeMizanExportModal()" class="px-5 bg-[#F1F5F9] hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold text-sm transition">
+                 إغلاق
+              </button>
+           </div>
+        </div>
+     </div>
+
      <!-- Rename Indicator Modal (تعديل اسم المؤشر في الإعدادات) -->
     <div id="rename-indicator-modal" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-[85] flex justify-center items-center p-4 no-print">
        <div class="bento-card w-full max-w-lg p-6 shadow-2xl">
@@ -979,7 +1028,7 @@
                <label class="label">الشهر</label>
                <input type="month" id="dash-month" class="input tabular-nums" onchange="loadDashboard()">
             </div>
-            <div class="flex gap-2.5 w-full md:w-auto">
+            <div class="flex flex-wrap gap-2.5 w-full md:w-auto">
                <button onclick="loadDashboard()" class="action-icon-btn flex-1 md:flex-initial bg-[#0D9488] hover:bg-[#0F766E] text-white px-5 py-2.5 rounded-xl font-semibold text-sm h-[42px] transition flex items-center justify-center gap-2 whitespace-nowrap shadow-xs">
                   <span class="action-icon"><i class="fas fa-sync-alt text-xs"></i></span>
                   <span>تحديث</span>
@@ -987,6 +1036,10 @@
                <button onclick="exportAllResultsToExcel()" class="action-icon-btn flex-1 md:flex-initial bg-[#F1F5F9] hover:bg-slate-200 text-slate-800 border border-[#E2E8F0] px-5 py-2.5 rounded-xl font-semibold text-sm h-[42px] transition flex items-center justify-center gap-2 whitespace-nowrap" title="حفظ جميع النتائج المدخلة للشهر والمؤشرات في شيت إكسيل">
                   <span class="action-icon"><i class="fas fa-file-excel text-[#10B981]"></i></span>
                   <span>حفظ النتائج كشيت إكسيل</span>
+               </button>
+               <button id="btn-dash-export-mizan" onclick="exportAllDataToMizan()" class="action-icon-btn flex-1 md:flex-initial bg-[#0284C7] hover:bg-[#0369A1] text-white px-5 py-2.5 rounded-xl font-semibold text-sm h-[42px] transition flex items-center justify-center gap-2 whitespace-nowrap shadow-xs" title="تصدير بيانات جميع الأشهر لكل مؤشر لديه رابط استقبال محفوظ في ميزان الأداء">
+                  <span class="action-icon"><i class="fas fa-paper-plane text-xs"></i></span>
+                  <span>تصدير جميع البيانات إلى ميزان الأداء</span>
                </button>
             </div>
          </div>
@@ -1266,6 +1319,10 @@
                    <i class="fas fa-file-excel text-[#10B981] text-base"></i>
                    <span>حفظ كشيت إكسيل (<span id="excel-export-count" class="tabular-nums">الكل</span>)</span>
                 </button>
+                <button id="btn-export-mizan" onclick="exportAllDataToMizan()" class="bg-[#0284C7] hover:bg-[#0369A1] text-white px-4 py-2 rounded-xl font-semibold text-xs md:text-sm transition flex items-center gap-2 whitespace-nowrap shadow-xs" title="تصدير بيانات جميع الأشهر لكل مؤشر لديه رابط استقبال محفوظ في ميزان الأداء">
+                   <i class="fas fa-paper-plane text-xs"></i>
+                   <span>تصدير جميع البيانات إلى ميزان الأداء</span>
+                </button>
                 <button id="btn-print-selected" onclick="printSelectedReports()" class="bg-[#0D9488] hover:bg-[#0F766E] text-white px-4 py-2 rounded-xl font-semibold text-xs md:text-sm transition flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap" disabled>
                    <i class="fas fa-print"></i>
                    <span>طباعة التقارير المحددة (<span id="selected-reports-count" class="tabular-nums">0</span>)</span>
@@ -1347,6 +1404,9 @@
              <div class="flex items-center gap-2 flex-wrap">
                 <button type="button" onclick="openMultiplyFromPreview()" class="bg-[#0284C7] hover:bg-[#0369A1] text-white px-3.5 py-1.5 rounded-xl font-semibold text-xs transition flex items-center gap-1.5" title="مضاعفة جلسات هذا المؤشر في نفس الشهر">
                    <i class="fas fa-layer-group text-[11px]"></i> مضاعفة الجلسات
+                </button>
+                <button type="button" onclick="exportAllDataToMizan()" class="bg-[#0284C7]/10 hover:bg-[#0284C7]/20 text-[#0369A1] border border-[#0284C7]/25 px-3.5 py-1.5 rounded-xl font-semibold text-xs transition flex items-center gap-1.5" title="تصدير جميع بيانات المؤشرات المربوطة إلى ميزان الأداء">
+                   <i class="fas fa-paper-plane text-[11px]"></i> تصدير جميع البيانات إلى ميزان الأداء
                 </button>
                 <button onclick="exportCurrentPreviewToExcel()" class="bg-[#DCFCE7] hover:bg-emerald-200 text-[#047857] px-3.5 py-1.5 rounded-xl font-semibold text-xs transition flex items-center gap-1.5" title="حفظ هذا التقرير في شيت إكسيل">
                    <i class="fas fa-file-excel"></i> حفظ في شيت إكسيل
@@ -1451,6 +1511,35 @@
                          </div>
                       </div>
                    </div>
+                </div>
+             </div>
+          </div>
+
+          <!-- Mizan Integration Settings Card (إعدادات الربط مع ميزان الأداء - رابط مستقل لكل مؤشر) -->
+          <div id="settings-mizan-card" class="bento-card p-5">
+             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                <h3 class="font-bold text-slate-900 flex items-center gap-2">
+                   <span class="w-7 h-7 rounded-lg bg-[#0284C7]/10 text-[#0284C7] flex items-center justify-center text-xs"><i class="fas fa-paper-plane"></i></span>
+                   إعدادات الربط مع ميزان الأداء (رابط مستقل لكل مؤشر)
+                </h3>
+                <button type="button" id="btn-save-mizan-settings" onclick="saveMizanIndicatorUrlsQuick()" class="bg-[#0D9488] hover:bg-[#0F766E] text-white px-4 py-1.5 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 self-start sm:self-auto">
+                   <i class="fas fa-save"></i>
+                   <span>حفظ روابط الربط</span>
+                </button>
+             </div>
+             <p class="text-xs text-slate-500 mb-3 leading-relaxed">
+                أدخل رابط استقبال ميزان الأداء الخاص بكل مؤشر على حدة (مثال: <code dir="ltr" class="font-mono text-slate-700 bg-[#F8FAFC] px-1.5 py-0.5 rounded border border-[#E2E8F0]">https://mueh-ipc-kpis.vercel.app/api/ingest/&lt;معرّف-المؤشر&gt;</code>)، واضغط «اختبار الرابط» للتحقق من اسم المؤشر المطابق قبل التصدير من صفحة التقارير.
+             </p>
+
+             <div id="mizan-settings-status" class="hidden rounded-xl p-3 text-xs font-semibold border mb-3"></div>
+
+             <div class="pt-1">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                   <span class="text-xs font-bold text-slate-800">روابط الاستقبال الخاصة بمؤشرات التطبيق</span>
+                   <span id="mizan-cards-count-label" class="text-[11px] font-semibold text-slate-500 tabular-nums"></span>
+                </div>
+                <div id="mizan-mapping-list" class="space-y-3">
+                   <!-- populated dynamically via DOM APIs -->
                 </div>
              </div>
           </div>
@@ -1787,6 +1876,12 @@
           config = data || {};
           if (!config.indicator_all_or_none || typeof config.indicator_all_or_none !== 'object') {
              config.indicator_all_or_none = {};
+          }
+          if (!config.mizan_indicator_urls || typeof config.mizan_indicator_urls !== 'object') {
+             config.mizan_indicator_urls = {};
+          }
+          if (!config.mizan_indicator_names || typeof config.mizan_indicator_names !== 'object') {
+             config.mizan_indicator_names = {};
           }
           
           // Update Brand Name UI
@@ -4449,8 +4544,8 @@
           }
        }
 
-       // Clear logo buttons visibility (Admin only)
-       ['btn-clear-logo-right', 'btn-clear-logo-left'].forEach(id => {
+       // Clear logo buttons & Mizan save button visibility (Admin only)
+       ['btn-clear-logo-right', 'btn-clear-logo-left', 'btn-save-mizan-settings'].forEach(id => {
           const btn = el(id);
           if (btn) {
              if (isAdmin) btn.classList.remove('hidden');
@@ -4520,6 +4615,9 @@
             </div>
           `;
        });
+       if (typeof renderMizanMappingList === 'function') {
+          renderMizanMappingList();
+       }
     }
 
     function updateDatalists() {
@@ -4924,6 +5022,18 @@
           if (config.indicator_all_or_none[oldName] !== undefined) {
              config.indicator_all_or_none[newName] = config.indicator_all_or_none[oldName];
              delete config.indicator_all_or_none[oldName];
+          }
+       }
+       if (config.mizan_indicator_urls) {
+          if (config.mizan_indicator_urls[oldName] !== undefined) {
+             config.mizan_indicator_urls[newName] = config.mizan_indicator_urls[oldName];
+             delete config.mizan_indicator_urls[oldName];
+          }
+       }
+       if (config.mizan_indicator_names) {
+          if (config.mizan_indicator_names[oldName] !== undefined) {
+             config.mizan_indicator_names[newName] = config.mizan_indicator_names[oldName];
+             delete config.mizan_indicator_names[oldName];
           }
        }
 
@@ -5464,6 +5574,496 @@
        }
     }
 
+    // --- Mizan Integration (رابط استقبال مستقل لكل مؤشر وتصدير جميع البيانات) ---
+    let mizanExportBusy = false;
+
+    function normalizeMizanIndicatorUrlClient(raw) {
+       const trimmed = String(raw || '').trim();
+       if (!trimmed) return { valid: true, empty: true, url: '' };
+       const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : ('https://' + trimmed);
+       try {
+          const parsed = new URL(withProto);
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+             return { valid: false, empty: false, url: '', error: 'يجب أن يبدأ الرابط بـ https:// أو http://' };
+          }
+          if (!parsed.hostname) {
+             return { valid: false, empty: false, url: '', error: 'رابط الاستقبال غير صالح' };
+          }
+          const cleanPath = (parsed.pathname || '/').replace(/\/+$/, '').replace(/\/{2,}/g, '/');
+          if (!cleanPath || cleanPath === '/') {
+             return { valid: false, empty: false, url: '', error: 'يرجى إدخال رابط الاستقبال الكامل للمؤشر (مثال: .../api/ingest/معرّف-المؤشر)' };
+          }
+          parsed.pathname = cleanPath;
+          parsed.hash = '';
+          return { valid: true, empty: false, url: parsed.toString() };
+       } catch (e) {
+          return { valid: false, empty: false, url: '', error: 'صيغة رابط الاستقبال غير صالحة' };
+       }
+    }
+
+    function setMizanBanner(bannerId, type, message) {
+       const box = el(bannerId);
+       if (!box) return;
+       box.textContent = '';
+       if (!message) {
+          box.className = 'hidden rounded-xl p-3 text-xs font-semibold border';
+          return;
+       }
+       let classes = 'rounded-xl p-3 text-xs font-semibold border flex items-center gap-2 ';
+       let iconClass = 'fas fa-info-circle';
+       if (type === 'loading') {
+          classes += 'bg-[#0284C7]/10 border-[#0284C7]/25 text-[#0369A1]';
+          iconClass = 'fas fa-spinner fa-spin';
+       } else if (type === 'success') {
+          classes += 'bg-[#DCFCE7] border-emerald-200 text-[#065F46]';
+          iconClass = 'fas fa-check-circle text-[#10B981]';
+       } else if (type === 'error') {
+          classes += 'bg-red-50 border-red-200 text-red-800';
+          iconClass = 'fas fa-exclamation-triangle text-[#EF4444]';
+       } else {
+          classes += 'bg-[#FEF3C7] border-amber-200 text-amber-900';
+          iconClass = 'fas fa-info-circle text-[#F59E0B]';
+       }
+       box.className = classes;
+       const ic = document.createElement('i');
+       ic.className = iconClass + ' flex-shrink-0';
+       const span = document.createElement('span');
+       span.textContent = String(message);
+       box.appendChild(ic);
+       box.appendChild(span);
+    }
+
+    function collectMizanIndicatorUrlsFromUI() {
+       const urlsMap = {};
+       let invalidError = '';
+       document.querySelectorAll('.mizan-ind-url-input').forEach(inp => {
+          if (invalidError) return;
+          const ind = (inp.getAttribute('data-ind') || '').trim();
+          const rawVal = (inp.value || '').trim();
+          if (!ind || !rawVal) return;
+          const norm = normalizeMizanIndicatorUrlClient(rawVal);
+          if (!norm.valid) {
+             invalidError = `رابط المؤشر «${ind}» غير صالح: ${norm.error || 'صيغة غير صحيحة'}`;
+             return;
+          }
+          urlsMap[ind] = norm.url;
+       });
+       return { urlsMap, invalidError };
+    }
+
+    function updateMizanConfiguredCountLabel() {
+       const countLabel = el('mizan-cards-count-label');
+       if (!countLabel) return;
+       const inputs = Array.from(document.querySelectorAll('.mizan-ind-url-input'));
+       const total = inputs.length;
+       const filled = inputs.filter(inp => (inp.value || '').trim().length > 0).length;
+       countLabel.textContent = `مؤشرات لديها رابط استقبال: ${filled} من ${total}`;
+    }
+
+    function renderMizanMappingList() {
+       const container = el('mizan-mapping-list');
+       if (!container) return;
+
+       const isAdmin = (currentUserRole === 'admin');
+       const uniqueInds = [...new Set((config.indicators || []).map(i => (i.indicator || '').trim()).filter(Boolean))];
+       const savedUrls = (config.mizan_indicator_urls && typeof config.mizan_indicator_urls === 'object') ? config.mizan_indicator_urls : {};
+       const savedNames = (config.mizan_indicator_names && typeof config.mizan_indicator_names === 'object') ? config.mizan_indicator_names : {};
+
+       container.textContent = '';
+
+       if (uniqueInds.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'text-xs text-slate-500 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3 text-center';
+          empty.textContent = 'لا توجد مؤشرات مسجلة في التطبيق حالياً.';
+          container.appendChild(empty);
+          updateMizanConfiguredCountLabel();
+          return;
+       }
+
+       uniqueInds.forEach(ind => {
+          const savedUrl = String(savedUrls[ind] || '').trim();
+          const savedKpiName = String(savedNames[ind] || '').trim();
+
+          const card = document.createElement('div');
+          card.className = 'bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-3.5 space-y-2.5';
+
+          const header = document.createElement('div');
+          header.className = 'flex flex-wrap items-center justify-between gap-2';
+
+          const titleWrap = document.createElement('div');
+          titleWrap.className = 'min-w-0 flex-1';
+          const title = document.createElement('div');
+          title.className = 'text-xs md:text-sm font-bold text-slate-900 truncate';
+          title.title = ind;
+          title.textContent = ind;
+          titleWrap.appendChild(title);
+          header.appendChild(titleWrap);
+
+          const statusChip = document.createElement('div');
+          statusChip.className = 'text-[11px] font-semibold';
+          if (savedUrl && savedKpiName) {
+             statusChip.className = 'text-[11px] font-semibold text-[#047857] bg-[#DCFCE7] border border-emerald-200 px-2.5 py-0.5 rounded-lg';
+             statusChip.textContent = `المؤشر المطابق: ${savedKpiName}`;
+          } else if (savedUrl) {
+             statusChip.className = 'text-[11px] font-semibold text-[#0369A1] bg-[#0284C7]/10 px-2.5 py-0.5 rounded-lg';
+             statusChip.textContent = 'رابط محفوظ (اضغط اختبار الرابط للتحقق)';
+          } else {
+             statusChip.className = 'text-[11px] font-medium text-slate-400';
+             statusChip.textContent = 'غير مربوط بعد';
+          }
+          header.appendChild(statusChip);
+          card.appendChild(header);
+
+          const inputRow = document.createElement('div');
+          inputRow.className = 'flex flex-col sm:flex-row gap-2';
+
+          const input = document.createElement('input');
+          input.type = 'url';
+          input.dir = 'ltr';
+          input.className = 'mizan-ind-url-input input flex-1 text-xs md:text-sm font-mono ' + (!isAdmin ? 'bg-gray-100 cursor-not-allowed' : '');
+          input.setAttribute('data-ind', ind);
+          input.placeholder = 'https://mueh-ipc-kpis.vercel.app/api/ingest/<معرّف-المؤشر>';
+          input.value = savedUrl;
+          input.readOnly = !isAdmin;
+          input.addEventListener('input', () => {
+             updateMizanConfiguredCountLabel();
+          });
+          inputRow.appendChild(input);
+
+          if (isAdmin) {
+             const testBtn = document.createElement('button');
+             testBtn.type = 'button';
+             testBtn.className = 'bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 disabled:cursor-not-allowed text-white px-3.5 py-2 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 whitespace-nowrap flex-shrink-0';
+             const testIcon = document.createElement('i');
+             testIcon.className = 'fas fa-plug text-[11px]';
+             const testLabel = document.createElement('span');
+             testLabel.textContent = 'اختبار الرابط';
+             testBtn.appendChild(testIcon);
+             testBtn.appendChild(testLabel);
+
+             testBtn.addEventListener('click', () => {
+                testMizanIndicatorUrlRow(ind, input, testBtn, testIcon, testLabel, statusChip, rowFeedback);
+             });
+             inputRow.appendChild(testBtn);
+          }
+
+          card.appendChild(inputRow);
+
+          const rowFeedback = document.createElement('div');
+          rowFeedback.className = 'hidden text-[11px] font-semibold rounded-lg px-2.5 py-1.5 border';
+          card.appendChild(rowFeedback);
+
+          container.appendChild(card);
+       });
+
+       updateMizanConfiguredCountLabel();
+    }
+
+    function setMizanRowFeedback(box, type, message) {
+       if (!box) return;
+       box.textContent = '';
+       if (!message) {
+          box.className = 'hidden text-[11px] font-semibold rounded-lg px-2.5 py-1.5 border';
+          return;
+       }
+       let classes = 'text-[11px] font-semibold rounded-lg px-2.5 py-1.5 border flex items-center gap-1.5 ';
+       let iconClass = 'fas fa-info-circle';
+       if (type === 'loading') {
+          classes += 'bg-[#0284C7]/10 border-[#0284C7]/25 text-[#0369A1]';
+          iconClass = 'fas fa-spinner fa-spin';
+       } else if (type === 'success') {
+          classes += 'bg-[#DCFCE7] border-emerald-200 text-[#065F46]';
+          iconClass = 'fas fa-check-circle text-[#10B981]';
+       } else {
+          classes += 'bg-red-50 border-red-200 text-red-800';
+          iconClass = 'fas fa-exclamation-triangle text-[#EF4444]';
+       }
+       box.className = classes;
+       const ic = document.createElement('i');
+       ic.className = iconClass + ' flex-shrink-0';
+       const sp = document.createElement('span');
+       sp.textContent = String(message);
+       box.appendChild(ic);
+       box.appendChild(sp);
+    }
+
+    function testMizanIndicatorUrlRow(ind, inputEl, btnEl, iconEl, labelEl, statusChipEl, feedbackEl) {
+       if (currentUserRole !== 'admin') return;
+       const rawUrl = (inputEl.value || '').trim();
+       const norm = normalizeMizanIndicatorUrlClient(rawUrl);
+       if (norm.empty || !norm.valid) {
+          setMizanRowFeedback(feedbackEl, 'error', norm.error || 'يرجى إدخال رابط الاستقبال الخاص بهذا المؤشر أولاً.');
+          return;
+       }
+
+       btnEl.disabled = true;
+       iconEl.className = 'fas fa-spinner fa-spin text-[11px]';
+       labelEl.textContent = 'جاري الاختبار...';
+       setMizanRowFeedback(feedbackEl, 'loading', 'جاري إرسال طلب GET للتحقق من الرابط...');
+
+       google.script.run
+          .withSuccessHandler(res => {
+             btnEl.disabled = false;
+             iconEl.className = 'fas fa-plug text-[11px]';
+             labelEl.textContent = 'اختبار الرابط';
+
+             if (!res || !res.success) {
+                setMizanRowFeedback(feedbackEl, 'error', (res && res.error) ? res.error : 'تعذر التحقق من رابط المؤشر.');
+                return;
+             }
+
+             const verifiedUrl = res.url || norm.url;
+             const kpiName = res.kpiName || '';
+             inputEl.value = verifiedUrl;
+
+             if (!config.mizan_indicator_urls || typeof config.mizan_indicator_urls !== 'object') {
+                config.mizan_indicator_urls = {};
+             }
+             if (!config.mizan_indicator_names || typeof config.mizan_indicator_names !== 'object') {
+                config.mizan_indicator_names = {};
+             }
+             config.mizan_indicator_urls[ind] = verifiedUrl;
+             if (kpiName) config.mizan_indicator_names[ind] = kpiName;
+
+             statusChipEl.className = 'text-[11px] font-semibold text-[#047857] bg-[#DCFCE7] border border-emerald-200 px-2.5 py-0.5 rounded-lg';
+             statusChipEl.textContent = `المؤشر المطابق: ${kpiName}`;
+             setMizanRowFeedback(feedbackEl, 'success', `تم التحقق بنجاح وحفظ الرابط — اسم المؤشر المطابق في ميزان الأداء: ${kpiName}`);
+             updateMizanConfiguredCountLabel();
+          })
+          .withFailureHandler(err => {
+             btnEl.disabled = false;
+             iconEl.className = 'fas fa-plug text-[11px]';
+             labelEl.textContent = 'اختبار الرابط';
+             setMizanRowFeedback(feedbackEl, 'error', 'خطأ أثناء الاختبار: ' + (err && err.message ? err.message : String(err)));
+          })
+          .testMizanIndicatorUrl(ind, norm.url);
+    }
+
+    function saveMizanIndicatorUrlsQuick() {
+       if (currentUserRole !== 'admin') {
+          setMizanBanner('mizan-settings-status', 'error', 'حفظ روابط الربط يتطلب صلاحيات المشرف (Admin).');
+          return;
+       }
+       const { urlsMap, invalidError } = collectMizanIndicatorUrlsFromUI();
+       if (invalidError) {
+          setMizanBanner('mizan-settings-status', 'error', invalidError);
+          return;
+       }
+
+       const namesMap = (config.mizan_indicator_names && typeof config.mizan_indicator_names === 'object') ? config.mizan_indicator_names : {};
+       setMizanBanner('mizan-settings-status', 'loading', 'جاري حفظ روابط الاستقبال الخاصة بالمؤشرات...');
+       const btn = el('btn-save-mizan-settings');
+       if (btn) btn.disabled = true;
+
+       google.script.run
+          .withSuccessHandler(res => {
+             if (btn) btn.disabled = false;
+             if (!res || !res.success) {
+                setMizanBanner('mizan-settings-status', 'error', (res && res.error) ? res.error : 'تعذر حفظ روابط الربط.');
+                return;
+             }
+             config.mizan_indicator_urls = res.mizan_indicator_urls || {};
+             config.mizan_indicator_names = res.mizan_indicator_names || {};
+             renderMizanMappingList();
+             const linkedCount = Object.keys(config.mizan_indicator_urls).length;
+             setMizanBanner('mizan-settings-status', 'success', `تم حفظ روابط الاستقبال بنجاح (${linkedCount} مؤشر لديه رابط محفوظ).`);
+          })
+          .withFailureHandler(err => {
+             if (btn) btn.disabled = false;
+             setMizanBanner('mizan-settings-status', 'error', 'خطأ أثناء الحفظ: ' + (err && err.message ? err.message : String(err)));
+          })
+          .saveMizanIndicatorUrls(urlsMap, namesMap);
+    }
+
+    function goToMizanSettings() {
+       closeMizanExportModal();
+       showPage('settings');
+       setTimeout(() => {
+          const card = el('settings-mizan-card');
+          if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+       }, 150);
+    }
+
+    function closeMizanExportModal() {
+       const modal = el('mizan-export-modal');
+       if (modal) modal.classList.add('hidden');
+    }
+
+    function exportAllDataToMizan() {
+       const modal = el('mizan-export-modal');
+       if (!modal) return;
+       const gotoBtn = el('btn-mizan-goto-settings');
+       if (gotoBtn) {
+          if (currentUserRole === 'admin') gotoBtn.classList.remove('hidden');
+          else gotoBtn.classList.add('hidden');
+       }
+       modal.classList.remove('hidden');
+       executeMizanExportAll();
+    }
+
+    function renderMizanExportResultsList(results) {
+       const container = el('mizan-export-results-list');
+       const summaryCount = el('mizan-export-summary-count');
+       if (!container) return;
+       container.textContent = '';
+
+       const list = Array.isArray(results) ? results : [];
+       if (summaryCount) {
+          const okCount = list.filter(r => r && r.success).length;
+          summaryCount.textContent = list.length > 0 ? `نجح ${okCount} من أصل ${list.length} مؤشر` : '';
+       }
+
+       if (list.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'p-6 text-center text-xs text-slate-500';
+          empty.textContent = 'لا توجد مؤشرات لديها رابط استقبال محفوظ. يمكنك إضافة روابط المؤشرات من صفحة الإعدادات.';
+          container.appendChild(empty);
+          return;
+       }
+
+       list.forEach(item => {
+          const row = document.createElement('div');
+          row.className = 'p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ' + (item.success ? 'bg-white' : (item.skipped ? 'bg-amber-50/40' : 'bg-red-50/40'));
+
+          const left = document.createElement('div');
+          left.className = 'min-w-0 flex-1 space-y-1';
+
+          const titleLine = document.createElement('div');
+          titleLine.className = 'flex items-center gap-2 flex-wrap';
+          const icon = document.createElement('i');
+          icon.className = item.success
+             ? 'fas fa-check-circle text-[#10B981] text-sm flex-shrink-0'
+             : (item.skipped ? 'fas fa-info-circle text-[#F59E0B] text-sm flex-shrink-0' : 'fas fa-times-circle text-[#EF4444] text-sm flex-shrink-0');
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'text-xs md:text-sm font-bold text-slate-900';
+          nameSpan.textContent = item.indicator || 'مؤشر';
+          titleLine.appendChild(icon);
+          titleLine.appendChild(nameSpan);
+
+          if (item.kpiName && item.kpiName !== item.indicator) {
+             const matchedTag = document.createElement('span');
+             matchedTag.className = 'text-[11px] text-slate-500 font-medium';
+             matchedTag.textContent = `(${item.kpiName})`;
+             titleLine.appendChild(matchedTag);
+          }
+          left.appendChild(titleLine);
+
+          if (item.url) {
+             const urlLine = document.createElement('div');
+             urlLine.dir = 'ltr';
+             urlLine.className = 'text-[10px] font-mono text-slate-400 truncate text-right';
+             urlLine.title = item.url;
+             urlLine.textContent = item.url;
+             left.appendChild(urlLine);
+          }
+
+          if (!item.success && item.error) {
+             const errLine = document.createElement('div');
+             errLine.className = 'text-xs font-semibold ' + (item.skipped ? 'text-amber-800' : 'text-red-700');
+             errLine.textContent = item.error;
+             left.appendChild(errLine);
+          }
+
+          const right = document.createElement('div');
+          right.className = 'flex-shrink-0 self-start sm:self-center';
+          const badge = document.createElement('span');
+          if (item.success) {
+             badge.className = 'inline-flex items-center gap-1.5 bg-[#DCFCE7] border border-emerald-200 text-[#065F46] px-3 py-1 rounded-xl text-xs font-bold tabular-nums whitespace-nowrap';
+             badge.textContent = `تم تسكين ${item.appliedCount} شهر`;
+          } else if (item.skipped) {
+             badge.className = 'inline-flex items-center gap-1.5 bg-[#FEF3C7] border border-amber-200 text-amber-900 px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap';
+             badge.textContent = 'لا توجد بيانات';
+          } else {
+             badge.className = 'inline-flex items-center gap-1.5 bg-red-100 border border-red-200 text-red-800 px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap';
+             badge.textContent = 'فشل التصدير';
+          }
+          right.appendChild(badge);
+
+          row.appendChild(left);
+          row.appendChild(right);
+          container.appendChild(row);
+       });
+    }
+
+    function executeMizanExportAll() {
+       if (mizanExportBusy) return;
+
+       const urlsMap = (config && config.mizan_indicator_urls && typeof config.mizan_indicator_urls === 'object') ? config.mizan_indicator_urls : {};
+       const configuredCount = Object.keys(urlsMap).length;
+       const listContainer = el('mizan-export-results-list');
+       const summaryCount = el('mizan-export-summary-count');
+
+       mizanExportBusy = true;
+       const btn = el('btn-confirm-mizan-export');
+       const btnIcon = el('mizan-export-btn-icon');
+       const btnText = el('mizan-export-btn-text');
+       if (btn) btn.disabled = true;
+       if (btnIcon) btnIcon.className = 'fas fa-spinner fa-spin text-xs';
+       if (btnText) btnText.textContent = 'جاري تصدير جميع المؤشرات...';
+       if (summaryCount) summaryCount.textContent = configuredCount > 0 ? `جاري معالجة ${configuredCount} مؤشر...` : 'جاري التحقق من الروابط المحفوظة...';
+       setMizanBanner('mizan-export-status', 'loading', configuredCount > 0
+          ? `جاري تصدير بيانات جميع الأشهر لعدد ${configuredCount} مؤشر إلى روابطها الخاصة في ميزان الأداء...`
+          : 'جاري قراءة الروابط المحفوظة وتصدير البيانات إلى ميزان الأداء...');
+
+       if (listContainer) {
+          listContainer.textContent = '';
+          const loadingDiv = document.createElement('div');
+          loadingDiv.className = 'p-6 text-center text-xs text-slate-500 flex items-center justify-center gap-2';
+          const sp = document.createElement('i');
+          sp.className = 'fas fa-spinner fa-spin text-[#0284C7]';
+          const txt = document.createElement('span');
+          txt.textContent = 'جاري إرسال طلبات التصدير المستقلة لكل مؤشر...';
+          loadingDiv.appendChild(sp);
+          loadingDiv.appendChild(txt);
+          listContainer.appendChild(loadingDiv);
+       }
+
+       const sourceAppName = 'التقييمات الدورية';
+
+       google.script.run
+          .withSuccessHandler(res => {
+             mizanExportBusy = false;
+             if (btn) btn.disabled = false;
+             if (btnIcon) btnIcon.className = 'fas fa-paper-plane text-xs';
+             if (btnText) btnText.textContent = 'إعادة التصدير الآن';
+
+             if (!res) {
+                setMizanBanner('mizan-export-status', 'error', 'لم تصل استجابة من الخادم أثناء التصدير.');
+                renderMizanExportResultsList([]);
+                return;
+             }
+
+             const results = Array.isArray(res.results) ? res.results : [];
+             renderMizanExportResultsList(results);
+
+             if (res.error && results.length === 0) {
+                setMizanBanner('mizan-export-status', 'error', res.error);
+                return;
+             }
+
+             const ok = Number(res.succeededCount || 0);
+             const total = Number(res.totalIndicators || results.length);
+             const monthsTotal = Number(res.totalAppliedMonths || 0);
+
+             if (ok === total && total > 0) {
+                setMizanBanner('mizan-export-status', 'success', `تم تصدير جميع المؤشرات بنجاح (${ok} مؤشر — إجمالي الأشهر المُسكّنة: ${monthsTotal}).`);
+             } else if (ok > 0) {
+                setMizanBanner('mizan-export-status', 'info', `تم تصدير ${ok} من أصل ${total} مؤشر بنجاح (إجمالي الأشهر المُسكّنة: ${monthsTotal}). راجع تفاصيل كل مؤشر أدناه.`);
+             } else {
+                setMizanBanner('mizan-export-status', 'error', 'لم ينجح تصدير أي مؤشر. راجع رسالة الخطأ المقابلة لكل مؤشر أدناه.');
+             }
+          })
+          .withFailureHandler(err => {
+             mizanExportBusy = false;
+             if (btn) btn.disabled = false;
+             if (btnIcon) btnIcon.className = 'fas fa-paper-plane text-xs';
+             if (btnText) btnText.textContent = 'إعادة التصدير الآن';
+             setMizanBanner('mizan-export-status', 'error', 'تعذر تنفيذ التصدير إلى ميزان الأداء: ' + (err && err.message ? err.message : String(err)));
+             renderMizanExportResultsList([]);
+          })
+          .exportAllToMizan(sourceAppName);
+    }
+
     function saveConfig() {
        if (currentUserRole !== 'admin') {
           alert('عذراً، حفظ الإعدادات يتطلب صلاحيات المشرف (Admin).');
@@ -5481,6 +6081,17 @@
           return;
        }
 
+       const { urlsMap: mizanIndicatorUrls, invalidError: mizanUrlErr } = collectMizanIndicatorUrlsFromUI();
+       if (mizanUrlErr) {
+          alert(mizanUrlErr);
+          return;
+       }
+       const existingMizanNames = (config && config.mizan_indicator_names && typeof config.mizan_indicator_names === 'object') ? config.mizan_indicator_names : {};
+       const mizanIndicatorNames = {};
+       Object.keys(mizanIndicatorUrls).forEach(ind => {
+          if (existingMizanNames[ind]) mizanIndicatorNames[ind] = existingMizanNames[ind];
+       });
+
        const indicator_targets = {};
        document.querySelectorAll('.target-input').forEach(inp => {
           indicator_targets[inp.getAttribute('data-ind')] = parseInt(inp.value) || 10;
@@ -5490,6 +6101,8 @@
           hospital_name: el('set-hospital-name').value || 'مستشفى المنيا الجامعي للعيون',
           header_logo_right: rawLogoRight,
           header_logo_left: rawLogoLeft,
+          mizan_indicator_urls: mizanIndicatorUrls,
+          mizan_indicator_names: mizanIndicatorNames,
           admin_password: el('set-pass-admin').value || 'admin',
           manager_password: el('set-pass-manager').value || 'manager',
           user_password: el('set-pass-user').value || 'user',
@@ -5520,19 +6133,7 @@
      }
      
      // --- Backend API Integration ---
-     let API_URL = "/api";
-     let SHEET_ID = "turso";
-     
-     if (API_URL.startsWith("%VITE") || API_URL === "") {
-         API_URL = window?.env?.VITE_API_URL || window?.env?.REACT_APP_API_URL || localStorage.getItem('KPI_API_URL') || "/api";
-     }
-     if (SHEET_ID.startsWith("%VITE") || SHEET_ID === "") {
-         SHEET_ID = window?.env?.VITE_SHEET_ID || window?.env?.REACT_APP_SHEET_ID || localStorage.getItem('KPI_SHEET_ID') || "turso";
-     }
-
-     if (API_URL && !API_URL.startsWith('http') && !API_URL.startsWith('/')) {
-         API_URL = 'https://' + API_URL;
-     }
+     const API_URL = "/api";
 
      if (typeof google === 'undefined') {
        const mockBackend = {
@@ -5582,6 +6183,9 @@
                return null;
            },
            saveAppSettings: () => true,
+           saveMizanIndicatorUrls: (urlsMap, namesMap) => ({ success: true, mizan_indicator_urls: urlsMap || {}, mizan_indicator_names: namesMap || {} }),
+           testMizanIndicatorUrl: (ind, url) => ({ success: true, indicator: ind, url, kpiName: 'مؤشر تجريبي في ميزان الأداء' }),
+           exportAllToMizan: () => ({ success: true, totalIndicators: 1, succeededCount: 1, failedCount: 0, totalAppliedMonths: 2, results: [{ indicator: 'Hand', url: 'https://mueh-ipc-kpis.vercel.app/api/ingest/hand', success: true, appliedCount: 2, monthsCount: 2, kpiName: 'الالتزام بغسل الأيدي' }] }),
            toggleIndicatorAllOrNone: (ind, enabled) => ({ success: true, indicator: ind, enabled: !!enabled, indicator_all_or_none: { [ind]: !!enabled } }),
            renameIndicator: () => ({ success: true }),
            renameProcedure: () => ({ success: true, updatedHistoricalCount: 0 }),
@@ -5615,20 +6219,15 @@
               // Actual Server Request
               console.log(`[API] Triggering ${prop} remotely`);
               try {
-                 if (!API_URL) {
-                     throw new Error("يرجى إعداد وتوفير VITE_API_URL أولاً.");
-                 }
                  const response = await fetch(API_URL, {
                     method: 'POST',
-                    body: JSON.stringify({ action: prop, args: args, sheetId: SHEET_ID })
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: prop, args: args })
                  });
                  
                  if(!response.ok) {
                     const text = await response.text().catch(() => "");
-                    if (response.status === 405 || response.status === 404) {
-                        throw new Error(`خطأ ${response.status} بالاتصال. يرجى التأكد من إضافة رابط VITE_API_URL بشكل صحيح.`);
-                    }
-                    throw new Error(`Network request failed. Status: ${response.status}. URL: ${API_URL}. Details: ${text}`);
+                    throw new Error(`خطأ ${response.status} بالاتصال بالخادم (${API_URL}): ${text}`);
                  }
                  
                  const json = await response.json();

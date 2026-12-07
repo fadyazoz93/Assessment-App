@@ -8,8 +8,6 @@ export default defineConfig(({ mode }) => {
     // Ensure development environment variables are loaded into process.env
     process.env.TURSO_DATABASE_URL = env.TURSO_DATABASE_URL || process.env.TURSO_DATABASE_URL;
     process.env.TURSO_AUTH_TOKEN = env.TURSO_AUTH_TOKEN || process.env.TURSO_AUTH_TOKEN;
-    process.env.VITE_API_URL = env.VITE_API_URL || process.env.VITE_API_URL;
-    process.env.VITE_SHEET_ID = env.VITE_SHEET_ID || process.env.VITE_SHEET_ID;
 
     return {
       server: {
