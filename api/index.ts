@@ -483,7 +483,8 @@ async function ensureInitialized(retryCount = 0) {
         ['indicator_targets', JSON.stringify({})],
         ['indicator_all_or_none', JSON.stringify({})],
         ['mizan_indicator_urls', JSON.stringify({})],
-        ['mizan_indicator_names', JSON.stringify({})]
+        ['mizan_indicator_names', JSON.stringify({})],
+        ['mizan_auto_sync', JSON.stringify(true)]
       ];
       for (const [k, v] of defaults) {
         await db.execute({
@@ -686,6 +687,9 @@ async function getAppSettingsInternal(forceRefresh = false) {
   settings.indicator_all_or_none = sanitizeAllOrNoneMap(settings.indicator_all_or_none);
   settings.mizan_indicator_urls = sanitizeMizanIndicatorUrls(settings.mizan_indicator_urls);
   settings.mizan_indicator_names = sanitizeMizanIndicatorNames(settings.mizan_indicator_names);
+  settings.mizan_auto_sync = (settings.mizan_auto_sync === undefined || settings.mizan_auto_sync === null)
+    ? true
+    : Boolean(settings.mizan_auto_sync);
   
   cachedSettings = settings;
   cachedSettingsTime = now;
@@ -711,6 +715,87 @@ async function getQuestionToProcedureMap(): Promise<Record<string, string>> {
   }
   cachedProcMap = map;
   return map;
+}
+
+// دالة موحدة لحساب نسب الالتزام الشهرية لكل مؤشر — تُستخدم حرفياً في شاشة التقارير وفي التصدير إلى ميزان الأداء
+// تضمن التطابق التام في الحساب (الكل أو لا شيء / متوسط الجلسات) وتُدرج الأشهر ذات النتيجة 0 كقيمة 0 صالحة
+async function fetchMonthlyComplianceSummaries(
+  settings: any,
+  options: { monthFilter?: string; orderDir?: 'ASC' | 'DESC'; limit?: number } = {}
+) {
+  const { monthFilter, orderDir = 'DESC', limit } = options;
+  let whereClause = '';
+  const sqlArgs: any[] = [];
+  if (monthFilter && monthFilter !== 'all') {
+    const [y, m] = monthFilter.split('-').map(Number);
+    if (Number.isFinite(y) && Number.isFinite(m) && m >= 1 && m <= 12) {
+      whereClause = ' WHERE Month = ? AND Year = ?';
+      sqlArgs.push(m, y);
+    }
+  }
+
+  const direction = orderDir === 'ASC' ? 'ASC' : 'DESC';
+  const limitClause = (typeof limit === 'number' && limit > 0) ? ` LIMIT ${Math.floor(limit)}` : '';
+
+  const sql = `
+    SELECT
+      Year, Month, Indicator,
+      SUM(sessionRecords) as totalRecords,
+      COUNT(*) as sessionsCount,
+      SUM(sessionYes) as totalYes,
+      SUM(sessionValid) as totalValid,
+      SUM(CASE WHEN sessionValid > 0 THEN 1 ELSE 0 END) as validSessionsCount,
+      SUM(CASE WHEN sessionValid > 0 AND sessionNo = 0 THEN 1 ELSE 0 END) as compliantSessionsCount,
+      SUM(CASE WHEN sessionValid > 0 THEN (sessionYes * 100.0 / sessionValid) ELSE 0 END) as sessionScoresSum
+    FROM (
+      SELECT
+        Year, Month, TRIM(Indicator) as Indicator, COALESCE(Session_Number, 1) as Session_Number,
+        COUNT(*) as sessionRecords,
+        SUM(CASE WHEN Answer = 'Yes' THEN 1 ELSE 0 END) as sessionYes,
+        SUM(CASE WHEN Answer = 'No' THEN 1 ELSE 0 END) as sessionNo,
+        SUM(CASE WHEN Answer IN ('Yes', 'No') THEN 1 ELSE 0 END) as sessionValid
+      FROM assessment_data
+      ${whereClause}
+      GROUP BY Year, Month, TRIM(Indicator), COALESCE(Session_Number, 1)
+    ) s
+    GROUP BY Year, Month, Indicator
+    ORDER BY Year ${direction}, Month ${direction}, Indicator ASC${limitClause}
+  `;
+
+  const query = await db.execute({ sql, args: sqlArgs });
+  return query.rows.map(r => {
+    const m = Number(r.Month);
+    const y = Number(r.Year);
+    const indName = String(r.Indicator || 'غير محدد').trim();
+    const totalValid = Number(r.totalValid) || 0;
+    const totalYes = Number(r.totalYes) || 0;
+    const validSessionsCount = Number(r.validSessionsCount) || 0;
+    const compliantSessionsCount = Number(r.compliantSessionsCount) || 0;
+    const sessionScoresSum = Number(r.sessionScoresSum) || 0;
+    const isAllOrNone = isIndicatorAllOrNone(settings, indName);
+    const rawPct = isAllOrNone
+      ? (validSessionsCount > 0 ? (compliantSessionsCount / validSessionsCount) * 100 : 0)
+      : (validSessionsCount > 0 ? sessionScoresSum / validSessionsCount : 0);
+    const clampedPct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
+    const score = Math.round(clampedPct);
+    const exactScore = Number(clampedPct.toFixed(1));
+    return {
+      month: `${y}-${('0' + m).slice(-2)}`,
+      year: y,
+      monthNum: m,
+      indicator: indName,
+      score,
+      exactScore,
+      totalYes,
+      totalValid,
+      sessionsCount: Number(r.sessionsCount) || 1,
+      validSessionsCount,
+      compliantSessionsCount,
+      sessionScoresSum: Number(sessionScoresSum.toFixed(4)),
+      isAllOrNone,
+      totalRecords: Number(r.totalRecords) || 0
+    };
+  });
 }
 
 // دالة إضافة سؤال أو إجراء جديد إلى جميع الجلسات والنتائج المسجلة مسبقاً لهذا المؤشر بضربة واحدة فائقة السرعة
@@ -910,7 +995,7 @@ export default async function handler(req: any, res: any) {
           'admin_password', 'manager_password', 'user_password', 'hospital_name',
           'header_logo_right', 'header_logo_left',
           'inspectors', 'departments', 'categories', 'indicators', 'indicator_targets', 'indicator_all_or_none',
-          'mizan_indicator_urls', 'mizan_indicator_names'
+          'mizan_indicator_urls', 'mizan_indicator_names', 'mizan_auto_sync'
         ];
         for (const k of keys) {
           let val = newSettings[k];
@@ -926,6 +1011,10 @@ export default async function handler(req: any, res: any) {
             const cleanNames = sanitizeMizanIndicatorNames(val);
             newSettings[k] = cleanNames;
             val = JSON.stringify(cleanNames);
+          } else if (k === 'mizan_auto_sync') {
+            const cleanBool = Boolean(val);
+            newSettings[k] = cleanBool;
+            val = JSON.stringify(cleanBool);
           } else if (k === 'indicator_all_or_none') {
             const cleanMap = sanitizeAllOrNoneMap(val);
             newSettings[k] = cleanMap;
@@ -1018,7 +1107,7 @@ export default async function handler(req: any, res: any) {
       }
 
       case 'saveMizanIndicatorUrls': {
-        const [urlsMapRaw, namesMapRaw] = args;
+        const [urlsMapRaw, namesMapRaw, autoSyncRaw] = args;
         const cleanUrls: Record<string, string> = {};
         if (urlsMapRaw && typeof urlsMapRaw === 'object' && !Array.isArray(urlsMapRaw)) {
           for (const [k, v] of Object.entries(urlsMapRaw)) {
@@ -1050,6 +1139,10 @@ export default async function handler(req: any, res: any) {
           else if (existingNames[ind]) mergedNames[ind] = existingNames[ind];
         }
 
+        const autoSyncEnabled = autoSyncRaw === undefined
+          ? (existingSettings.mizan_auto_sync !== false)
+          : Boolean(autoSyncRaw);
+
         await db.execute({
           sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
           args: ['mizan_indicator_urls', JSON.stringify(cleanUrls)]
@@ -1058,17 +1151,36 @@ export default async function handler(req: any, res: any) {
           sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
           args: ['mizan_indicator_names', JSON.stringify(mergedNames)]
         });
+        if (autoSyncRaw !== undefined) {
+          await db.execute({
+            sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+            args: ['mizan_auto_sync', JSON.stringify(autoSyncEnabled)]
+          });
+        }
 
         updateCachedSettingsInMemory({
           mizan_indicator_urls: cleanUrls,
-          mizan_indicator_names: mergedNames
+          mizan_indicator_names: mergedNames,
+          mizan_auto_sync: autoSyncEnabled
         });
 
         result = {
           success: true,
           mizan_indicator_urls: cleanUrls,
-          mizan_indicator_names: mergedNames
+          mizan_indicator_names: mergedNames,
+          mizan_auto_sync: autoSyncEnabled
         };
+        break;
+      }
+
+      case 'toggleMizanAutoSync': {
+        const enabled = Boolean(args[0]);
+        await db.execute({
+          sql: "INSERT OR REPLACE INTO assessment_settings (key, value) VALUES (?, ?)",
+          args: ['mizan_auto_sync', JSON.stringify(enabled)]
+        });
+        updateCachedSettingsInMemory({ mizan_auto_sync: enabled });
+        result = { success: true, mizan_auto_sync: enabled };
         break;
       }
 
@@ -1161,67 +1273,53 @@ export default async function handler(req: any, res: any) {
 
         const sourceApp = String(sourceAppRaw || 'التقييمات الدورية').trim().slice(0, 150) || 'التقييمات الدورية';
 
-        // جلب ملخص جميع الشهور لكل المؤشرات بحساب موحد (الكل أو لا شيء أو متوسط الجلسات)
-        const sql = `
-          SELECT
-            Year, Month, Indicator,
-            SUM(CASE WHEN sessionValid > 0 THEN 1 ELSE 0 END) as validSessionsCount,
-            SUM(CASE WHEN sessionValid > 0 AND sessionNo = 0 THEN 1 ELSE 0 END) as compliantSessionsCount,
-            SUM(CASE WHEN sessionValid > 0 THEN (sessionYes * 100.0 / sessionValid) ELSE 0 END) as sessionScoresSum
-          FROM (
-            SELECT
-              Year, Month, TRIM(Indicator) as Indicator, COALESCE(Session_Number, 1) as Session_Number,
-              SUM(CASE WHEN Answer = 'Yes' THEN 1 ELSE 0 END) as sessionYes,
-              SUM(CASE WHEN Answer = 'No' THEN 1 ELSE 0 END) as sessionNo,
-              SUM(CASE WHEN Answer IN ('Yes', 'No') THEN 1 ELSE 0 END) as sessionValid
-            FROM assessment_data
-            GROUP BY Year, Month, TRIM(Indicator), COALESCE(Session_Number, 1)
-          ) s
-          GROUP BY Year, Month, Indicator
-          ORDER BY Year ASC, Month ASC
-        `;
-        const query = await db.execute(sql);
+        // حساب جميع الأشهر المسجلة بنفس دالة الحساب الموحدة المعروضة على شاشة التطبيق حرفياً
+        // بدون أي فلتر شاشة، ومع تضمين الأشهر التي نتيجتها 0 كقيمة 0 صالحة
+        const allMonthlySummaries = await fetchMonthlyComplianceSummaries(settings, { orderDir: 'ASC' });
 
         // تجميع بيانات الأشهر لكل مؤشر
         const itemsByIndicator = new Map<string, Array<{ period: string; value: number }>>();
-        for (const r of query.rows) {
-          const y = Number(r.Year);
-          const m = Number(r.Month);
-          const indName = String(r.Indicator || '').trim();
-          const validSessionsCount = Number(r.validSessionsCount) || 0;
-          if (!indName || !Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12 || validSessionsCount <= 0) {
+        for (const row of allMonthlySummaries) {
+          const indName = String(row.indicator || '').trim();
+          const y = Number(row.year);
+          const m = Number(row.monthNum);
+          if (!indName || !Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) {
             continue;
           }
-          const compliantSessionsCount = Number(r.compliantSessionsCount) || 0;
-          const sessionScoresSum = Number(r.sessionScoresSum) || 0;
-          const isAllOrNone = isIndicatorAllOrNone(settings, indName);
-          const rawPct = isAllOrNone
-            ? (compliantSessionsCount / validSessionsCount) * 100
-            : (sessionScoresSum / validSessionsCount);
-          const value = Number(Math.max(0, Math.min(100, rawPct)).toFixed(1));
-          const period = `${y}-${String(m).padStart(2, '0')}`;
-
+          const numericVal = Number.isFinite(row.exactScore) ? row.exactScore : 0;
           if (!itemsByIndicator.has(indName)) itemsByIndicator.set(indName, []);
-          itemsByIndicator.get(indName)!.push({ period, value });
+          itemsByIndicator.get(indName)!.push({ period: row.month, value: numericVal });
         }
 
-        // إرسال طلب POST مستقل لكل مؤشر لديه رابط محفوظ (بالتوازي لتسريع التصدير)
-        const exportResults = await Promise.all(configuredEntries.map(async ([indicator, rawUrl]) => {
+        // إرسال طلبات POST بشكل متتابع (for ... of) واحداً تلو الآخر لمنع التداخل، مع استخدام الرابط المحفوظ كما هو تماماً
+        const exportResults: Array<{
+          indicator: string;
+          url: string;
+          success: boolean;
+          appliedCount: number;
+          monthsCount: number;
+          skipped?: boolean;
+          kpiName?: string;
+          error?: string;
+        }> = [];
+
+        for (const [indicator, rawUrl] of configuredEntries) {
           const norm = normalizeMizanIndicatorUrl(rawUrl);
           if (!norm.valid) {
-            return {
+            exportResults.push({
               indicator,
               url: rawUrl,
               success: false,
               appliedCount: 0,
               monthsCount: 0,
               error: norm.error || 'رابط الاستقبال غير صالح'
-            };
+            });
+            continue;
           }
 
           const items = itemsByIndicator.get(indicator) || [];
           if (items.length === 0) {
-            return {
+            exportResults.push({
               indicator,
               url: norm.url,
               success: false,
@@ -1229,7 +1327,8 @@ export default async function handler(req: any, res: any) {
               monthsCount: 0,
               skipped: true,
               error: 'لا توجد تقييمات مسجلة لهذا المؤشر في قاعدة البيانات لتصديرها'
-            };
+            });
+            continue;
           }
 
           const payload = {
@@ -1253,14 +1352,15 @@ export default async function handler(req: any, res: any) {
             }
             if (!response.ok || (data && (data.error || data.ok === false || data.success === false))) {
               const errMsg = (data && (data.error || data.message)) || `فشل التصدير إلى ميزان الأداء (رمز الحالة: ${response.status})`;
-              return {
+              exportResults.push({
                 indicator,
                 url: norm.url,
                 success: false,
                 appliedCount: 0,
                 monthsCount: items.length,
                 error: String(errMsg)
-              };
+              });
+              continue;
             }
 
             const appliedCount = (data && typeof data.appliedCount === 'number')
@@ -1268,38 +1368,42 @@ export default async function handler(req: any, res: any) {
               : items.length;
             const kpiName = String(data?.kpi?.name || settings.mizan_indicator_names?.[indicator] || '').trim();
 
-            return {
+            exportResults.push({
               indicator,
               url: norm.url,
               success: true,
               appliedCount,
               monthsCount: items.length,
               ...(kpiName ? { kpiName } : {})
-            };
+            });
           } catch (postErr: any) {
             const msg = postErr?.name === 'TimeoutError'
               ? 'انتهت مهلة الإرسال إلى ميزان الأداء. يرجى المحاولة مرة أخرى.'
               : (postErr?.message || 'تعذر إرسال البيانات إلى ميزان الأداء');
-            return {
+            exportResults.push({
               indicator,
               url: norm.url,
               success: false,
               appliedCount: 0,
               monthsCount: items.length,
               error: msg
-            };
+            });
           }
-        }));
+        }
 
         const succeededCount = exportResults.filter(r => r.success).length;
+        const hardFailedCount = exportResults.filter(r => !r.success && !r.skipped).length;
         const totalAppliedMonths = exportResults.reduce((acc, r) => acc + (r.success ? r.appliedCount : 0), 0);
 
         result = {
-          success: succeededCount > 0,
+          success: succeededCount > 0 && hardFailedCount === 0,
+          partialSuccess: succeededCount > 0 && hardFailedCount > 0,
           totalIndicators: exportResults.length,
           succeededCount,
           failedCount: exportResults.length - succeededCount,
+          hardFailedCount,
           totalAppliedMonths,
+          syncedAt: new Date().toISOString(),
           results: exportResults
         };
         break;
@@ -1487,74 +1591,10 @@ export default async function handler(req: any, res: any) {
         }
 
         const settings = await getAppSettingsInternal();
-
-        // 2. استخدام التجميع على مستوى SQL (GROUP BY Session ثم Indicator) لحساب النسبة القياسية ونسبة الكل أو لا شيء في استعلام واحد
-        let whereClause = '';
-        const sqlArgs: any[] = [];
-        if (monthFilter && monthFilter !== 'all') {
-          const [y, m] = monthFilter.split('-').map(Number);
-          whereClause = " WHERE Month = ? AND Year = ?";
-          sqlArgs.push(m, y);
-        }
-
-        const sql = `
-          SELECT
-            Year, Month, Indicator,
-            SUM(sessionRecords) as totalRecords,
-            COUNT(*) as sessionsCount,
-            SUM(sessionYes) as totalYes,
-            SUM(sessionValid) as totalValid,
-            SUM(CASE WHEN sessionValid > 0 THEN 1 ELSE 0 END) as validSessionsCount,
-            SUM(CASE WHEN sessionValid > 0 AND sessionNo = 0 THEN 1 ELSE 0 END) as compliantSessionsCount,
-            SUM(CASE WHEN sessionValid > 0 THEN (sessionYes * 100.0 / sessionValid) ELSE 0 END) as sessionScoresSum
-          FROM (
-            SELECT
-              Year, Month, Indicator, COALESCE(Session_Number, 1) as Session_Number,
-              COUNT(*) as sessionRecords,
-              SUM(CASE WHEN Answer = 'Yes' THEN 1 ELSE 0 END) as sessionYes,
-              SUM(CASE WHEN Answer = 'No' THEN 1 ELSE 0 END) as sessionNo,
-              SUM(CASE WHEN Answer IN ('Yes', 'No') THEN 1 ELSE 0 END) as sessionValid
-            FROM assessment_data
-            ${whereClause}
-            GROUP BY Year, Month, Indicator, COALESCE(Session_Number, 1)
-          ) s
-          GROUP BY Year, Month, Indicator
-          ORDER BY Year DESC, Month DESC, Indicator ASC
-          LIMIT 500
-        `;
-
-        const query = await db.execute({ sql, args: sqlArgs });
-        const summary = query.rows.map(r => {
-          const m = Number(r.Month);
-          const y = Number(r.Year);
-          const indName = String(r.Indicator || 'غير محدد').trim();
-          const totalValid = Number(r.totalValid) || 0;
-          const totalYes = Number(r.totalYes) || 0;
-          const validSessionsCount = Number(r.validSessionsCount) || 0;
-          const compliantSessionsCount = Number(r.compliantSessionsCount) || 0;
-          const sessionScoresSum = Number(r.sessionScoresSum) || 0;
-          const isAllOrNone = isIndicatorAllOrNone(settings, indName);
-          const rawPct = isAllOrNone
-            ? (validSessionsCount > 0 ? (compliantSessionsCount / validSessionsCount) * 100 : 0)
-            : (validSessionsCount > 0 ? sessionScoresSum / validSessionsCount : 0);
-          const score = Math.round(rawPct);
-          const exactScore = Number(rawPct.toFixed(1));
-          return {
-            month: `${y}-${("0" + m).slice(-2)}`,
-            year: y,
-            monthNum: m,
-            indicator: indName,
-            score: score,
-            exactScore: exactScore,
-            totalYes: totalYes,
-            totalValid: totalValid,
-            sessionsCount: Number(r.sessionsCount) || 1,
-            validSessionsCount: validSessionsCount,
-            compliantSessionsCount: compliantSessionsCount,
-            sessionScoresSum: Number(sessionScoresSum.toFixed(4)),
-            isAllOrNone: isAllOrNone,
-            totalRecords: Number(r.totalRecords) || 0
-          };
+        const summary = await fetchMonthlyComplianceSummaries(settings, {
+          monthFilter,
+          orderDir: 'DESC',
+          limit: 500
         });
 
         summaryCache.set(cacheKey, { data: summary, timestamp: now });
