@@ -4416,8 +4416,8 @@
                       </span>
                       <span class="report-overall-pct-badge flex items-center gap-1.5 flex-wrap ${showOverallPctInPrint ? '' : 'hidden'}" style="${showOverallPctInPrint ? '' : 'display: none;'}">
                          <span class="text-gray-500 font-normal">نسبة الالتزام العامة:</span>
-                         <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black ${badgeColor}">
-                            ${overallPct}% (${overallPct >= 80 ? 'ممتاز' : (overallPct >= 50 ? 'متوسط' : 'يحتاج تحسين')})${isAllOrNone ? ` • الكل أو لا شيء: ${aonStats.compliantSessions}/${aonStats.totalValidSessions}` : ''}
+                         <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black tabular-nums ${badgeColor}">
+                            ${overallPct}%
                          </span>
                       </span>
                    </div>
